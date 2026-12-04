@@ -110,6 +110,10 @@ class VideoControllerHandler {
   BetterPlayerController? _controller;
   bool _isRetrying = false;
   Timer? _initTimeoutTimer;
+
+  /// The answer to the source still loading, if any; [_releaseController]
+  /// ends it so a caller left waiting on a player that was taken down stops.
+  Completer<BetterPlayerController?>? _pendingInit;
   Duration _currentPosition = Duration.zero;
   Duration _totalDuration = Duration.zero;
   bool _isPlaying = false;
@@ -248,13 +252,27 @@ class VideoControllerHandler {
     _screenAwake.playbackStopped();
     _hasInitialized = false;
 
+    final pending = _pendingInit;
+    _pendingInit = null;
+    if (pending != null && !pending.isCompleted) pending.complete(null);
+
     final ctrl = _controller;
     _controller = null;
     if (ctrl != null) {
       CaptureMediaGuard.detach(ctrl);
       try {
-        await ctrl.pause();
-        ctrl.dispose();
+        if (ctrl.isVideoInitialized() ?? false) await ctrl.pause();
+      } catch (_) {}
+      // The configuration sets `autoDispose: false` (the fullscreen route
+      // shares this controller, and its BetterPlayer widget disposes the
+      // controller it was given), and in that mode a plain `dispose()` returns
+      // without doing anything. So every rebuild — a slow start, the next
+      // candidate, a stall recovery, a retry, leaving the lesson — left the
+      // native player alive. One still loading went on to start by itself
+      // (autoPlay): students heard the lecture two or three times at once,
+      // and the players split the connection until the video stalled.
+      try {
+        ctrl.dispose(forceDispose: true);
       } catch (_) {}
     }
   }
@@ -316,20 +334,25 @@ class VideoControllerHandler {
       videoFile.path,
     );
 
-    _controller = BetterPlayerController(_buildConfiguration());
-    CaptureMediaGuard.attachBetterPlayer(_controller!);
+    final controller = BetterPlayerController(_buildConfiguration());
+    _controller = controller;
+    CaptureMediaGuard.attachBetterPlayer(controller);
 
     final completer = Completer<BetterPlayerController?>();
+    _pendingInit = completer;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
+      if (!identical(_controller, controller)) return;
       if (!completer.isCompleted) {
         onTimeout();
         completer.complete(null);
       }
     });
 
-    _controller!.addEventsListener((event) {
-      if (_controller == null) return;
+    controller.addEventsListener((event) {
+      // Only the current player may drive the screen: a replaced one that
+      // still sends an exception would otherwise start another rebuild.
+      if (!identical(_controller, controller)) return;
       switch (event.betterPlayerEventType) {
         case BetterPlayerEventType.initialized:
           _initTimeoutTimer?.cancel();
@@ -394,15 +417,18 @@ class VideoControllerHandler {
       }
     });
 
-    try {
-      await _controller!.setupDataSource(dataSource);
-    } catch (e) {
-      _initTimeoutTimer?.cancel();
-      if (!completer.isCompleted) {
-        onError();
-        completer.complete(null);
-      }
-    }
+    // Not awaited: a player released while loading never finishes setting
+    // up, and the caller must still get its answer (null) from the release.
+    unawaited(
+      controller.setupDataSource(dataSource).catchError((Object _) {
+        if (!identical(_controller, controller)) return;
+        _initTimeoutTimer?.cancel();
+        if (!completer.isCompleted) {
+          onError();
+          completer.complete(null);
+        }
+      }),
+    );
 
     return completer.future;
   }
@@ -463,22 +489,27 @@ class VideoControllerHandler {
       ),
     );
 
-    _controller = BetterPlayerController(
+    final controller = BetterPlayerController(
       _buildConfiguration(autoPlay: autoPlay),
     );
-    CaptureMediaGuard.attachBetterPlayer(_controller!);
+    _controller = controller;
+    CaptureMediaGuard.attachBetterPlayer(controller);
 
     final completer = Completer<BetterPlayerController?>();
+    _pendingInit = completer;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
+      if (!identical(_controller, controller)) return;
       if (!completer.isCompleted) {
         onTimeout();
         completer.complete(null);
       }
     });
 
-    _controller!.addEventsListener((event) {
-      if (_controller == null) return;
+    controller.addEventsListener((event) {
+      // Only the current player may drive the screen: a replaced one that
+      // still sends an exception would otherwise start another rebuild.
+      if (!identical(_controller, controller)) return;
       switch (event.betterPlayerEventType) {
         case BetterPlayerEventType.initialized:
           _initTimeoutTimer?.cancel();
@@ -547,15 +578,18 @@ class VideoControllerHandler {
       }
     });
 
-    try {
-      await _controller!.setupDataSource(dataSource);
-    } catch (e) {
-      _initTimeoutTimer?.cancel();
-      if (!completer.isCompleted) {
-        onError();
-        completer.complete(null);
-      }
-    }
+    // Not awaited: a player released while loading never finishes setting
+    // up, and the caller must still get its answer (null) from the release.
+    unawaited(
+      controller.setupDataSource(dataSource).catchError((Object _) {
+        if (!identical(_controller, controller)) return;
+        _initTimeoutTimer?.cancel();
+        if (!completer.isCompleted) {
+          onError();
+          completer.complete(null);
+        }
+      }),
+    );
 
     return completer.future;
   }
@@ -2097,10 +2131,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       );
 
       if (!mounted) return;
-      if (controller == null) {
-        if (!_hasVideoError) _onVideoTimeout();
-        return;
-      }
+      // Null means the handler already reported why (onTimeout / onError /
+      // onPlaybackError, each of which moves on by itself), or this player
+      // was replaced while loading. Starting the fallback here as well made
+      // every slow start open two new players.
+      if (controller == null) return;
 
       setState(() {
         _isVideoLoading = false;
@@ -2148,6 +2183,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
   }
 
+  /// Takes the player off screen, then releases it: the controller is
+  /// really disposed now, so no widget may still be showing it.
+  Future<void> _releasePlayer() async {
+    if (mounted && !_isVideoLoading) {
+      setState(() => _isVideoLoading = true);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    await _videoHandler.dispose();
+  }
+
   Future<bool> _tryNextCandidate() async {
     if (_candidateIndex + 1 < _videoCandidates.length) {
       _candidateIndex++;
@@ -2155,7 +2200,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       debugPrint(
         '[LectureDetail] Fallback triggered: switching to candidate #$_candidateIndex/${_videoCandidates.length}: $_videoUrl',
       );
-      await _videoHandler.dispose();
+      await _releasePlayer();
       await _initializeVideoPlayer();
       return true;
     }
@@ -2234,7 +2279,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     );
     _pendingResumePosition =
         resumeAt > const Duration(seconds: 1) ? resumeAt : null;
-    await _videoHandler.dispose();
+    await _releasePlayer();
     if (!mounted) return;
     await _initializeVideoPlayer();
   }
@@ -2324,7 +2369,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
 
     _videoListenerAdded = false;
-    await _videoHandler.dispose();
+    await _releasePlayer();
     await _initializeVideoPlayer();
 
     if (mounted) {
@@ -2446,10 +2491,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       );
 
       if (!mounted) return;
-      if (controller == null) {
-        if (!_hasVideoError) _onVideoTimeout();
-        return;
-      }
+      // Null means the handler already reported why (onTimeout / onError /
+      // onPlaybackError, each of which moves on by itself), or this player
+      // was replaced while loading. Starting the fallback here as well made
+      // every slow start open two new players.
+      if (controller == null) return;
 
       setState(() {
         _isVideoLoading = false;

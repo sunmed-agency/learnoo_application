@@ -1,0 +1,337 @@
+import 'dart:async';
+
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+import '../../../../core/services/server_watch_session.dart';
+
+/// Drawn over the lecture player (inline and fullscreen), like the website's
+/// `ViewMeterOverlay.tsx`:
+///
+/// * badges with the views left and a countdown to the point where this
+///   opening's view counts — shown with the player controls, and always in
+///   the last minute before the point;
+/// * at the point the video stops and asks: continue (the view counts) or
+///   start over (it does not);
+/// * a notice when the view was just counted.
+///
+/// Everything it shows comes from [session], which gets it from the server.
+class ViewMeterOverlay extends StatelessWidget {
+  const ViewMeterOverlay({
+    super.key,
+    required this.session,
+    required this.controlsVisible,
+    this.badgesStartInset = 8,
+  });
+
+  final ServerWatchSession session;
+  final bool controlsVisible;
+
+  /// Space before the badges at the top-start corner, e.g. to clear the
+  /// inline player's back button.
+  final double badgesStartInset;
+
+  static const Key badgesKey = Key('view-meter-badges');
+  static const Key pointDialogKey = Key('view-point-dialog');
+  static const Key continueKey = Key('view-point-continue');
+  static const Key startOverKey = Key('view-point-start-over');
+  static const Key countedNoticeKey = Key('view-counted-notice');
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        if (!session.ready || !session.tracked || session.stopped) {
+          return const SizedBox.shrink();
+        }
+        final lastMinute =
+            !session.sessionCounted &&
+            session.thresholdSeconds > 0 &&
+            session.secondsToPoint <= 60 &&
+            !session.atPoint;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            PositionedDirectional(
+              top: 8,
+              start: badgesStartInset,
+              end: 8,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: controlsVisible || lastMinute ? 1 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  child: Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: _Badges(session: session, lastMinute: lastMinute),
+                  ),
+                ),
+              ),
+            ),
+            if (session.countedAt != null)
+              Positioned(
+                top: 44,
+                left: 8,
+                right: 8,
+                child: _CountedNotice(key: ValueKey(session.countedAt)),
+              ),
+            if (session.atPoint) _PointDialog(session: session),
+          ],
+        );
+      },
+    );
+  }
+}
+
+String _clock(int seconds) {
+  final s = seconds < 0 ? 0 : seconds;
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  final sec = (s % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+}
+
+class _Badges extends StatelessWidget {
+  const _Badges({required this.session, required this.lastMinute});
+
+  final ServerWatchSession session;
+  final bool lastMinute;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      key: ViewMeterOverlay.badgesKey,
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        if (session.limit > 0)
+          _Badge(
+            icon: Icons.visibility_outlined,
+            color: Colors.black54,
+            text: 'course.view_meter_views_left'.tr(
+              args: ['${session.remaining ?? 0}', '${session.limit}'],
+            ),
+          ),
+        if (session.sessionCounted)
+          _Badge(
+            icon: Icons.check_circle_outline,
+            color: const Color(0xD92DBC77),
+            text: 'course.view_meter_counted'.tr(),
+          )
+        else if (session.thresholdSeconds > 0)
+          _Badge(
+            icon: Icons.timer_outlined,
+            color: lastMinute ? const Color(0xE6D97706) : Colors.black54,
+            text:
+                '${'course.view_meter_counts_in'.tr()} ${_clock(session.secondsToPoint)}',
+          ),
+      ],
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.icon, required this.color, required this.text});
+
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The video stopped at the point: continue (counts a view) or start over.
+class _PointDialog extends StatelessWidget {
+  const _PointDialog({required this.session});
+
+  final ServerWatchSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Blocks taps on the player underneath while the choice is open.
+        const ModalBarrier(color: Colors.black54, dismissible: false),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            // The inline player is short; scaling down keeps the whole card.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Container(
+                key: ViewMeterOverlay.pointDialogKey,
+                width: 320,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'course.view_point_title'.tr(),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        (session.isLastView
+                                ? 'course.view_point_warning_last'
+                                : 'course.view_point_warning')
+                            .tr(),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.5,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      key: ViewMeterOverlay.continueKey,
+                      onPressed: session.continueAndCount,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2137D6),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: const Icon(Icons.play_circle_outline, size: 18),
+                      label: Text('course.view_point_continue'.tr()),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: ViewMeterOverlay.startOverKey,
+                      onPressed: session.startOver,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF334155),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: const Icon(Icons.replay, size: 18),
+                      label: Text('course.view_point_start_over'.tr()),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Shown when this opening's view was just counted; closes after a while or
+/// on tap.
+class _CountedNotice extends StatefulWidget {
+  const _CountedNotice({super.key});
+
+  @override
+  State<_CountedNotice> createState() => _CountedNoticeState();
+}
+
+class _CountedNoticeState extends State<_CountedNotice> {
+  bool _open = true;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(seconds: 15), _close);
+  }
+
+  void _close() {
+    if (mounted) setState(() => _open = false);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_open) return const SizedBox.shrink();
+    return Center(
+      child: GestureDetector(
+        onTap: _close,
+        child: Container(
+          key: ViewMeterOverlay.countedNoticeKey,
+          constraints: const BoxConstraints(maxWidth: 480),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xF22DBC77),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.check_circle, size: 18, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${'course.view_counted_title'.tr()} ',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      TextSpan(text: 'course.view_counted_body'.tr()),
+                    ],
+                  ),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.close, size: 18, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

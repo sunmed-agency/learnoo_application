@@ -480,7 +480,18 @@
     "discussions_with_count": "Discussions ({})",
     "download_not_allowed": "You cannot download this lecture yet.",
     "download_no_video": "This lecture has no video to download.",
-    "last_view_in_progress": "This was your last view — finish the lecture now; it will be locked afterwards."
+    "last_view_in_progress": "This was your last view — finish the lecture now; it will be locked afterwards.",
+    "view_meter_views_left": "Views left: {} of {}",
+    "view_meter_counts_in": "A view counts in",
+    "view_meter_counted": "This view is counted",
+    "view_point_title": "You reached the point where the view counts",
+    "view_point_warning": "Continuing counts a view, so watch to the end to make the most of it. Starting over does not count it.",
+    "view_point_warning_last": "Continuing counts your last view of this lesson, so watch to the end. Starting over does not count it.",
+    "view_point_continue": "Continue (counts a view)",
+    "view_point_start_over": "Start over",
+    "view_counted_title": "A view was counted.",
+    "view_counted_body": "Keep the lesson open and watch to the end to make the most of it. If you close it, next time counts a new view.",
+    "watch_not_allowed": "You cannot watch this lesson right now."
   },
   "exams": {
     "title": "Quizzes & Exams",

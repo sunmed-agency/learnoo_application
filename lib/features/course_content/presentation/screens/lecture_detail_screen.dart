@@ -27,6 +27,9 @@ import '../../../../core/services/download_service.dart';
 import '../../../../core/services/offline_view_service.dart';
 import '../../../../core/services/chapter_audio_watermark_service.dart';
 import '../../../../core/services/video_watch_tracker.dart';
+import '../../../../core/services/server_watch_session.dart';
+import '../../../../core/services/better_player_watch_playback.dart';
+import '../widgets/view_meter_overlay.dart';
 import '../../../../core/services/capture_media_guard.dart';
 import '../../../../core/services/video_settings_service.dart';
 import '../../../../core/video/screen_awake_controller.dart';
@@ -610,7 +613,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _videoHandler.controller;
   get _videoController => _videoHandler.videoPlayerController;
 
+  /// Older on-device counting: only for a downloaded copy played offline, or
+  /// when the server's watch endpoints cannot be reached.
   VideoWatchTracker? _watchTracker;
+
+  /// Online counting, as on the website: the app reports watching and the
+  /// server decides when a view counts (see [ServerWatchSession]).
+  ServerWatchSession? _serverWatch;
+
+  /// Resolves to whether [_serverWatch] loaded its state from the server.
+  Future<bool>? _serverWatchReady;
   ChapterAudioWatermarkService? _audioWatermarkService;
 
   final _frameCapture = VideoFrameCaptureService();
@@ -952,6 +964,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
       _saveProgressOnExit();
+      // Timers may not run in the background: report what was watched now.
+      unawaited(_serverWatch?.send());
     }
 
     // Only a real departure from the foreground stops playback.
@@ -970,6 +984,59 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _audioPlayer.pause();
       _recordedPlayer.pause();
     }
+  }
+
+  /// Starts the server-side count for this opening of the lesson. The state
+  /// loads while the player starts; [_initializeVideoPlayer] waits for it.
+  void _startServerWatch() {
+    final chapterId = int.tryParse(widget.chapterId);
+    if (_isOfflineMode || chapterId == null || _serverWatch != null) return;
+    final session = ServerWatchSession(
+      loadState: () => _chapterRepository.getWatchState(chapterId),
+      sendHeartbeat: (body) =>
+          _chapterRepository.sendWatchHeartbeat(chapterId, body),
+      onViews: (count, limit) {
+        if (!mounted) return;
+        setState(() {
+          _currentViews = count;
+          if (limit > 0) _maxViews = limit;
+        });
+      },
+      onDenied: _onServerWatchDenied,
+    );
+    _serverWatch = session;
+    _serverWatchReady = session.load().then((ok) {
+      if (!ok) {
+        debugPrint(
+          '[LectureDetail] watch-state unavailable; using on-device counting',
+        );
+      }
+      return ok;
+    });
+  }
+
+  /// The server refused this opening (views used up on another device, or
+  /// access lost): stop here, as the website does.
+  void _onServerWatchDenied(String state, String? message) {
+    if (!mounted) return;
+    final limitReached = state == 'view_limit_reached';
+    final text = limitReached
+        ? 'course.maximum_views_reached'.tr()
+        : (message?.isNotEmpty == true
+            ? message!
+            : 'course.watch_not_allowed'.tr());
+    setState(() {
+      _canWatch = false;
+      _watchAccessState = state;
+      _errorMessage = text;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: const Color(0xFFFF4B4B),
+        duration: const Duration(seconds: 5),
+      ),
+    );
   }
 
   void _initViewTracker() {
@@ -1149,6 +1216,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     _saveProgressOnExit();
     _watchTracker?.dispose();
+    // Before the player goes: the last report reads its position.
+    _serverWatch?.dispose();
     _audioWatermarkService?.dispose();
     _videoHandler.dispose();
     if (widget.offlineVideoPath != null) {
@@ -1195,7 +1264,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     final currentPosition = _videoHandler.currentPosition.inSeconds;
     final totalDuration = _videoHandler.totalDuration.inSeconds;
-    final watchedSeconds = _watchTracker?.watchedSeconds ?? 0;
     final isCompleted =
         _videoHandler.isCompleted ||
         (totalDuration > 0 && currentPosition >= totalDuration - 5);
@@ -1203,15 +1271,17 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     if (widget.lectureId.isEmpty || totalDuration <= 0) return;
 
     // Saved per chapter, the shape `POST /v1/user-progress` accepts and the
-    // website's "continue watching" reads.
+    // website's "continue watching" reads: where the student stopped. (It used
+    // to send the seconds counted toward a view, which stop growing once the
+    // view counts and overwrote the position the server's heartbeat saved.)
     final chapterIdInt = int.tryParse(widget.chapterId) ?? 0;
     if (chapterIdInt > 0 &&
-        (watchedSeconds != _lastSavedWatchedSeconds || isCompleted)) {
-      _lastSavedWatchedSeconds = watchedSeconds;
+        (currentPosition != _lastSavedWatchedSeconds || isCompleted)) {
+      _lastSavedWatchedSeconds = currentPosition;
       _chapterRepository
           .updateUserProgress(
             chapterId: chapterIdInt,
-            progressSeconds: watchedSeconds,
+            progressSeconds: currentPosition,
             isCompleted: isCompleted,
           )
           .timeout(
@@ -1912,6 +1982,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         final shouldInitVideo =
             (!_isLocked || _canWatch) && _videoUrl.isNotEmpty;
 
+        if (shouldInitVideo) _startServerWatch();
         _initViewTracker();
         setState(() {
           _isLoadingChapter = false;
@@ -2048,10 +2119,22 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       }
 
       if (!_isOfflineMode && _betterPlayerController != null) {
-        if (_watchTracker == null) {
-          _initViewTracker();
+        final serverCounts = await (_serverWatchReady ?? Future.value(false));
+        if (!mounted || _betterPlayerController == null) return;
+        if (serverCounts) {
+          // The server counts the view; the on-device tracker must not also
+          // send the older one-shot view.
+          _watchTracker?.dispose();
+          _watchTracker = null;
+          _serverWatch!.attach(
+            BetterPlayerWatchPlayback(_betterPlayerController!),
+          );
+        } else {
+          if (_watchTracker == null) {
+            _initViewTracker();
+          }
+          _watchTracker?.attach(_betterPlayerController!);
         }
-        _watchTracker?.attach(_betterPlayerController!);
       }
 
       if (_audioWatermarkService != null &&
@@ -3459,6 +3542,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
               _videoHandler.stillWatchingPromptDuration,
           onStillWatching: _videoHandler.stillWatching,
           sleepPauses: _videoHandler.sleepPauses,
+          watchSession: _serverWatch,
           onExit: () {
             if (mounted) {
               setState(() => _isInFullScreen = false);
@@ -3534,6 +3618,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                         onStillWatching: _videoHandler.stillWatching,
                       ),
                     ),
+                    if (_serverWatch != null && !_isInFullScreen)
+                      Positioned.fill(
+                        child: ViewMeterOverlay(
+                          session: _serverWatch!,
+                          controlsVisible: _showControls,
+                          // Clears the screen's back button in this corner.
+                          badgesStartInset: 56,
+                        ),
+                      ),
                     if (_isEmulator)
                       Positioned(
                         top: 40,
@@ -5008,6 +5101,10 @@ class _FullScreenVideoPlayer extends StatefulWidget {
   final VoidCallback onStillWatching;
   final ValueListenable<int> sleepPauses;
 
+  /// The server-side view count, so its badges and "continue or start over"
+  /// question show while the lecture is fullscreen too.
+  final ServerWatchSession? watchSession;
+
   const _FullScreenVideoPlayer({
     required this.sourceController,
     required this.studentCode,
@@ -5017,6 +5114,7 @@ class _FullScreenVideoPlayer extends StatefulWidget {
     required this.stillWatchingPromptDuration,
     required this.onStillWatching,
     required this.sleepPauses,
+    this.watchSession,
     this.onExit,
   });
 
@@ -5236,6 +5334,15 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
                 onStillWatching: widget.onStillWatching,
               ),
             ),
+            if (widget.watchSession != null)
+              Positioned.fill(
+                child: SafeArea(
+                  child: ViewMeterOverlay(
+                    session: widget.watchSession!,
+                    controlsVisible: _showControls,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

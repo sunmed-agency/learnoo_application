@@ -1,0 +1,381 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+/// What [ServerWatchSession] needs from the video player.
+///
+/// Kept this small so the counting rules can be exercised in tests without a
+/// real player; [BetterPlayerWatchPlayback] adapts the app's player.
+abstract class WatchPlayback {
+  Duration get position;
+
+  /// The video's length; [Duration.zero] until the player knows it.
+  Duration get duration;
+  bool get isPlaying;
+  Future<void> pause();
+  Future<void> play();
+  Future<void> seekTo(Duration position);
+}
+
+/// One answer from `GET /v1/chapter/{id}/watch-state` or
+/// `POST /v1/chapter/{id}/watch`.
+///
+/// [statusCode] is null when no answer arrived (no network, a timeout).
+class WatchApiResponse {
+  const WatchApiResponse({this.statusCode, this.data});
+
+  final int? statusCode;
+  final Map<String, dynamic>? data;
+
+  bool get ok => statusCode == 200;
+  bool get denied => statusCode == 403;
+}
+
+/// Counting a view on the server, the same way the website does
+/// (`useChapterViewRecording.ts` + `ViewMeterOverlay.tsx`).
+///
+/// Every opening of the lesson is one session with its own random id. The
+/// player reports to the server about every 15 s, on pause, and at once when it
+/// passes the point where a view counts. The server decides everything that
+/// matters — where that point is (the lesson's own minute, else the owner's
+/// share of the video), whether this opening already counted, how many views
+/// are left, and whether a new opening is refused — so changing the rule on the
+/// server changes it in the app too, with no new app release.
+///
+/// When the video reaches the point the session stops it and asks the student:
+/// continue (the view counts) or start over (it does not). An opening that
+/// already counted plays on to the end.
+class ServerWatchSession extends ChangeNotifier {
+  ServerWatchSession({
+    required Future<WatchApiResponse> Function() loadState,
+    required Future<WatchApiResponse> Function(Map<String, dynamic> body)
+    sendHeartbeat,
+    this.onDenied,
+    this.onViews,
+    String? sessionId,
+    this.heartbeatEvery = const Duration(seconds: 15),
+    this.sampleEvery = const Duration(seconds: 1),
+  }) : _loadState = loadState,
+       _sendHeartbeat = sendHeartbeat,
+       sessionId = sessionId ?? newSessionId();
+
+  final Future<WatchApiResponse> Function() _loadState;
+  final Future<WatchApiResponse> Function(Map<String, dynamic> body)
+  _sendHeartbeat;
+
+  /// The server refused this opening: `view_limit_reached`, or another
+  /// `watch_access_state` such as `activation_required`. Playback is already
+  /// paused when this is called.
+  final void Function(String state, String? message)? onDenied;
+
+  /// The server's view count and limit after a heartbeat (limit 0 = none).
+  final void Function(int count, int limit)? onViews;
+
+  final String sessionId;
+  final Duration heartbeatEvery;
+  final Duration sampleEvery;
+
+  /// A move of the video bigger than this between two samples is a seek, not
+  /// watching. Samples are a second apart; 2x speed moves about two seconds.
+  static const int maxPlayStepMs = 4000;
+
+  // ── What the server said ──────────────────────────────────────────────────
+
+  bool _ready = false;
+  bool _tracked = false;
+  int _thresholdSeconds = 0;
+  int _percent = 0;
+  int? _remaining;
+  int _limit = 0;
+  int _count = 0;
+  int _resumeSeconds = 0;
+  bool _sessionCounted = false;
+  DateTime? _countedAt;
+
+  /// The state arrived from the server; before that nothing is shown.
+  bool get ready => _ready;
+
+  /// False for staff: their watching is never counted.
+  bool get tracked => _tracked;
+  int get thresholdSeconds => _thresholdSeconds;
+  int get percent => _percent;
+
+  /// Views left; null means unlimited.
+  int? get remaining => _remaining;
+  int get limit => _limit;
+  int get count => _count;
+
+  /// Where the student stopped last time, in seconds.
+  int get resumeSeconds => _resumeSeconds;
+
+  /// This opening already used a view (it plays on to the end).
+  bool get sessionCounted => _sessionCounted;
+
+  /// Set each time this opening's view was just counted: show the notice.
+  DateTime? get countedAt => _countedAt;
+
+  // ── What the player is doing ──────────────────────────────────────────────
+
+  int _positionSeconds = 0;
+  int _durationSeconds = 0;
+  bool _atPoint = false;
+
+  int get positionSeconds => _positionSeconds;
+  int get durationSeconds => _durationSeconds;
+
+  /// The video stopped at the point: waiting for continue or start over.
+  bool get atPoint => _atPoint;
+
+  /// Seconds left before this opening's view counts.
+  int get secondsToPoint => max(0, _thresholdSeconds - _positionSeconds);
+
+  /// Whether the next view to count is the student's last one.
+  bool get isLastView => _limit > 0 && (_remaining ?? 0) <= 1;
+
+  WatchPlayback? _playback;
+  Timer? _sampler;
+  Timer? _heartbeat;
+
+  Duration? _lastPosition;
+  bool _wasPlaying = false;
+  int _pendingMs = 0;
+  bool _inFlight = false;
+  bool _stopped = false;
+  bool _agreed = false;
+  bool _crossing = false;
+  bool _disposed = false;
+
+  /// Whether the session is stopped for good (the server refused it).
+  bool get stopped => _stopped;
+
+  /// Loads the state before playing. Returns false when the server could not
+  /// be reached or does not know the endpoint; the caller may then fall back
+  /// to the older, on-device counting.
+  Future<bool> load() async {
+    final WatchApiResponse response;
+    try {
+      response = await _loadState();
+    } catch (_) {
+      return false;
+    }
+    final data = response.data;
+    if (!response.ok || data == null) return false;
+    _tracked = data['tracked'] == true;
+    _thresholdSeconds = _int(data['threshold_seconds']) ?? 0;
+    _percent = _int(data['percent']) ?? 0;
+    _resumeSeconds = _int(data['resume_seconds']) ?? 0;
+    _readViews(data['views']);
+    _ready = true;
+    _notify();
+    return true;
+  }
+
+  /// Starts following [playback]. Does nothing for staff (not tracked).
+  void attach(WatchPlayback playback) {
+    if (_disposed || !_tracked) return;
+    _playback = playback;
+    _lastPosition = null;
+    _wasPlaying = false;
+    _sampler?.cancel();
+    _heartbeat?.cancel();
+    _sampler = Timer.periodic(sampleEvery, (_) => sample());
+    _heartbeat = Timer.periodic(heartbeatEvery, (_) => send());
+    sample();
+  }
+
+  /// Stops following the current player (it is being rebuilt). What was
+  /// watched so far is sent; the session itself goes on.
+  void detach() {
+    _sampler?.cancel();
+    _heartbeat?.cancel();
+    _sampler = null;
+    _heartbeat = null;
+    if (_playback != null) unawaited(send());
+    _playback = null;
+    _lastPosition = null;
+  }
+
+  /// One look at the player. Runs every [sampleEvery]; public for tests.
+  @visibleForTesting
+  void sample() {
+    final playback = _playback;
+    if (playback == null || _stopped || _disposed) return;
+
+    final position = playback.position;
+    final playing = playback.isPlaying;
+    if (playing) _pendingMs += creditedStepMs(_lastPosition, position);
+    _lastPosition = position;
+
+    // Paused or finished: report what was watched now, not 15 s later.
+    if (_wasPlaying && !playing) unawaited(send());
+    _wasPlaying = playing;
+
+    final second = position.inSeconds;
+    final length = playback.duration.inSeconds;
+    if (second != _positionSeconds || length != _durationSeconds) {
+      _positionSeconds = second;
+      _durationSeconds = length;
+      _notify();
+    }
+
+    // While waiting for the choice the video stays stopped.
+    if (_atPoint) {
+      if (playing) unawaited(playback.pause());
+      return;
+    }
+    if (_sessionCounted ||
+        _thresholdSeconds <= 0 ||
+        second < _thresholdSeconds) {
+      return;
+    }
+    if (!_agreed) {
+      // Reached the point (watching or seeking): stop and ask first.
+      _atPoint = true;
+      unawaited(playback.pause());
+      _notify();
+      return;
+    }
+    // Agreed: tell the server now, not at the next heartbeat.
+    _crossOnce();
+  }
+
+  /// Count this opening's view and play on.
+  void continueAndCount() {
+    _agreed = true;
+    _atPoint = false;
+    _notify();
+    _crossOnce();
+    unawaited(_playback?.play());
+  }
+
+  /// Back to the start without counting.
+  Future<void> startOver() async {
+    _atPoint = false;
+    _notify();
+    final playback = _playback;
+    if (playback == null) return;
+    await playback.seekTo(Duration.zero);
+    _lastPosition = Duration.zero;
+    await playback.play();
+  }
+
+  /// The student already agreed (e.g. chose to resume past the point).
+  void allowCount() => _agreed = true;
+
+  void _crossOnce() {
+    if (_crossing) return;
+    _crossing = true;
+    unawaited(
+      send(force: true).then((ok) {
+        if (!ok) _crossing = false;
+      }),
+    );
+  }
+
+  /// Reports the seconds watched since the last report. Returns whether the
+  /// server answered.
+  Future<bool> send({bool force = false}) async {
+    final playback = _playback;
+    if (_stopped || _inFlight || !_tracked || playback == null) return false;
+    final watched = _pendingMs ~/ 1000;
+    if (watched < 1 && !force) return false;
+    _pendingMs -= watched * 1000;
+
+    final raw = playback.position.inSeconds;
+    // Stopped at the point without an answer: the point is not reached yet.
+    final position = _atPoint && _thresholdSeconds > 0
+        ? min(raw, _thresholdSeconds - 1)
+        : raw;
+    final length = playback.duration.inSeconds;
+
+    _inFlight = true;
+    WatchApiResponse response;
+    try {
+      response = await _sendHeartbeat({
+        'session_id': sessionId,
+        'watched': watched,
+        'position': max(0, position),
+        if (length > 0) 'duration': length,
+      });
+    } catch (_) {
+      response = const WatchApiResponse();
+    } finally {
+      _inFlight = false;
+    }
+
+    final data = response.data;
+    if (response.ok && data != null) {
+      if (data['tracked'] == true) {
+        _sessionCounted = data['session_counted'] == true;
+        _thresholdSeconds =
+            _int(data['threshold_seconds']) ?? _thresholdSeconds;
+        _readViews(data['views']);
+        if (data['counted'] == true) {
+          _countedAt = DateTime.now();
+          onViews?.call(_count, _limit);
+        }
+        _notify();
+      }
+      return true;
+    }
+
+    if (response.denied) {
+      // A new opening after the views were used up, or access was lost.
+      _stopped = true;
+      _atPoint = false;
+      _sampler?.cancel();
+      _heartbeat?.cancel();
+      await playback.pause();
+      _notify();
+      final state = data?['watch_access_state']?.toString() ?? 'denied';
+      onDenied?.call(state, data?['message']?.toString());
+      return true;
+    }
+
+    // No answer, or the server failed: keep the seconds for the next report.
+    _pendingMs += watched * 1000;
+    return false;
+  }
+
+  void _readViews(Object? views) {
+    if (views is! Map) return;
+    _count = _int(views['count']) ?? _count;
+    _limit = _int(views['limit']) ?? _limit;
+    _remaining = views['remaining'] == null ? null : _int(views['remaining']);
+  }
+
+  /// Milliseconds of video played between two samples: none for the first
+  /// sample, a pause, going back, or a jump bigger than [maxPlayStepMs].
+  static int creditedStepMs(Duration? previous, Duration current) {
+    if (previous == null) return 0;
+    final delta = current.inMilliseconds - previous.inMilliseconds;
+    return delta > 0 && delta <= maxPlayStepMs ? delta : 0;
+  }
+
+  static String newSessionId() {
+    final random = Random.secure();
+    const chars =
+        'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return 'app-${List.generate(24, (_) => chars[random.nextInt(chars.length)]).join()}';
+  }
+
+  static int? _int(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.round();
+    return int.tryParse('${value ?? ''}');
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    // Leaving the lesson: send what is left.
+    detach();
+    _disposed = true;
+    super.dispose();
+  }
+}

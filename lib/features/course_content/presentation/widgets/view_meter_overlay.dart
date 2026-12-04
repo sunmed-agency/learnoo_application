@@ -22,6 +22,7 @@ class ViewMeterOverlay extends StatelessWidget {
     required this.session,
     required this.controlsVisible,
     this.badgesStartInset = 8,
+    this.badgesEndInset = 8,
   });
 
   final ServerWatchSession session;
@@ -30,6 +31,9 @@ class ViewMeterOverlay extends StatelessWidget {
   /// Space before the badges at the top-start corner, e.g. to clear the
   /// inline player's back button.
   final double badgesStartInset;
+
+  /// Space after the badges, e.g. to clear a button in the other corner.
+  final double badgesEndInset;
 
   static const Key badgesKey = Key('view-meter-badges');
   static const Key pointDialogKey = Key('view-point-dialog');
@@ -56,7 +60,7 @@ class ViewMeterOverlay extends StatelessWidget {
             PositionedDirectional(
               top: 8,
               start: badgesStartInset,
-              end: 8,
+              end: badgesEndInset,
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: controlsVisible || lastMinute ? 1 : 0,

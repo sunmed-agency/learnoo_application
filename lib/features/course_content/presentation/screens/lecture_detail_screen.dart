@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -3672,8 +3673,18 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                         child: ViewMeterOverlay(
                           session: _serverWatch!,
                           controlsVisible: _showControls,
-                          // Clears the screen's back button in this corner.
-                          badgesStartInset: 56,
+                          // The back button follows the reading direction;
+                          // the download button stays on the right (right:
+                          // 52, 36 wide). In Arabic both are on the start
+                          // side, so the badges clear them there instead.
+                          badgesStartInset:
+                              Directionality.of(context) == ui.TextDirection.rtl
+                              ? 100
+                              : 56,
+                          badgesEndInset:
+                              Directionality.of(context) == ui.TextDirection.rtl
+                              ? 8
+                              : 100,
                         ),
                       ),
                     if (_isEmulator)

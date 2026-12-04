@@ -108,6 +108,13 @@ class ApiConstants {
   /// Registers one view against the student's per-chapter limit.
   static String chapterView(Object chapterId) => '/v1/chapter/$chapterId/view';
 
+  /// Watch-time report while a lecture plays; the server counts the view.
+  static String chapterWatch(Object chapterId) => '/v1/chapter/$chapterId/watch';
+
+  /// Before playing: views left, where the view counts, where to resume.
+  static String chapterWatchState(Object chapterId) =>
+      '/v1/chapter/$chapterId/watch-state';
+
   /// Encrypted HLS playlist served by the API for a chapter.
   static String chapterHlsPlaylist(Object chapterId) =>
       '$baseUrl/hls/chapter/$chapterId/playlist';

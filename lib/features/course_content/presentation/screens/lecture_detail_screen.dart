@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +28,9 @@ import '../../../../core/services/download_service.dart';
 import '../../../../core/services/offline_view_service.dart';
 import '../../../../core/services/chapter_audio_watermark_service.dart';
 import '../../../../core/services/video_watch_tracker.dart';
+import '../../../../core/services/server_watch_session.dart';
+import '../../../../core/services/better_player_watch_playback.dart';
+import '../widgets/view_meter_overlay.dart';
 import '../../../../core/services/capture_media_guard.dart';
 import '../../../../core/services/video_settings_service.dart';
 import '../../../../core/video/screen_awake_controller.dart';
@@ -107,6 +111,10 @@ class VideoControllerHandler {
   BetterPlayerController? _controller;
   bool _isRetrying = false;
   Timer? _initTimeoutTimer;
+
+  /// The answer to the source still loading, if any; [_releaseController]
+  /// ends it so a caller left waiting on a player that was taken down stops.
+  Completer<BetterPlayerController?>? _pendingInit;
   Duration _currentPosition = Duration.zero;
   Duration _totalDuration = Duration.zero;
   bool _isPlaying = false;
@@ -245,13 +253,27 @@ class VideoControllerHandler {
     _screenAwake.playbackStopped();
     _hasInitialized = false;
 
+    final pending = _pendingInit;
+    _pendingInit = null;
+    if (pending != null && !pending.isCompleted) pending.complete(null);
+
     final ctrl = _controller;
     _controller = null;
     if (ctrl != null) {
       CaptureMediaGuard.detach(ctrl);
       try {
-        await ctrl.pause();
-        ctrl.dispose();
+        if (ctrl.isVideoInitialized() ?? false) await ctrl.pause();
+      } catch (_) {}
+      // The configuration sets `autoDispose: false` (the fullscreen route
+      // shares this controller, and its BetterPlayer widget disposes the
+      // controller it was given), and in that mode a plain `dispose()` returns
+      // without doing anything. So every rebuild — a slow start, the next
+      // candidate, a stall recovery, a retry, leaving the lesson — left the
+      // native player alive. One still loading went on to start by itself
+      // (autoPlay): students heard the lecture two or three times at once,
+      // and the players split the connection until the video stalled.
+      try {
+        ctrl.dispose(forceDispose: true);
       } catch (_) {}
     }
   }
@@ -313,20 +335,25 @@ class VideoControllerHandler {
       videoFile.path,
     );
 
-    _controller = BetterPlayerController(_buildConfiguration());
-    CaptureMediaGuard.attachBetterPlayer(_controller!);
+    final controller = BetterPlayerController(_buildConfiguration());
+    _controller = controller;
+    CaptureMediaGuard.attachBetterPlayer(controller);
 
     final completer = Completer<BetterPlayerController?>();
+    _pendingInit = completer;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
+      if (!identical(_controller, controller)) return;
       if (!completer.isCompleted) {
         onTimeout();
         completer.complete(null);
       }
     });
 
-    _controller!.addEventsListener((event) {
-      if (_controller == null) return;
+    controller.addEventsListener((event) {
+      // Only the current player may drive the screen: a replaced one that
+      // still sends an exception would otherwise start another rebuild.
+      if (!identical(_controller, controller)) return;
       switch (event.betterPlayerEventType) {
         case BetterPlayerEventType.initialized:
           _initTimeoutTimer?.cancel();
@@ -391,15 +418,18 @@ class VideoControllerHandler {
       }
     });
 
-    try {
-      await _controller!.setupDataSource(dataSource);
-    } catch (e) {
-      _initTimeoutTimer?.cancel();
-      if (!completer.isCompleted) {
-        onError();
-        completer.complete(null);
-      }
-    }
+    // Not awaited: a player released while loading never finishes setting
+    // up, and the caller must still get its answer (null) from the release.
+    unawaited(
+      controller.setupDataSource(dataSource).catchError((Object _) {
+        if (!identical(_controller, controller)) return;
+        _initTimeoutTimer?.cancel();
+        if (!completer.isCompleted) {
+          onError();
+          completer.complete(null);
+        }
+      }),
+    );
 
     return completer.future;
   }
@@ -460,22 +490,27 @@ class VideoControllerHandler {
       ),
     );
 
-    _controller = BetterPlayerController(
+    final controller = BetterPlayerController(
       _buildConfiguration(autoPlay: autoPlay),
     );
-    CaptureMediaGuard.attachBetterPlayer(_controller!);
+    _controller = controller;
+    CaptureMediaGuard.attachBetterPlayer(controller);
 
     final completer = Completer<BetterPlayerController?>();
+    _pendingInit = completer;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
+      if (!identical(_controller, controller)) return;
       if (!completer.isCompleted) {
         onTimeout();
         completer.complete(null);
       }
     });
 
-    _controller!.addEventsListener((event) {
-      if (_controller == null) return;
+    controller.addEventsListener((event) {
+      // Only the current player may drive the screen: a replaced one that
+      // still sends an exception would otherwise start another rebuild.
+      if (!identical(_controller, controller)) return;
       switch (event.betterPlayerEventType) {
         case BetterPlayerEventType.initialized:
           _initTimeoutTimer?.cancel();
@@ -544,15 +579,18 @@ class VideoControllerHandler {
       }
     });
 
-    try {
-      await _controller!.setupDataSource(dataSource);
-    } catch (e) {
-      _initTimeoutTimer?.cancel();
-      if (!completer.isCompleted) {
-        onError();
-        completer.complete(null);
-      }
-    }
+    // Not awaited: a player released while loading never finishes setting
+    // up, and the caller must still get its answer (null) from the release.
+    unawaited(
+      controller.setupDataSource(dataSource).catchError((Object _) {
+        if (!identical(_controller, controller)) return;
+        _initTimeoutTimer?.cancel();
+        if (!completer.isCompleted) {
+          onError();
+          completer.complete(null);
+        }
+      }),
+    );
 
     return completer.future;
   }
@@ -610,7 +648,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _videoHandler.controller;
   get _videoController => _videoHandler.videoPlayerController;
 
+  /// Older on-device counting: only for a downloaded copy played offline, or
+  /// when the server's watch endpoints cannot be reached.
   VideoWatchTracker? _watchTracker;
+
+  /// Online counting, as on the website: the app reports watching and the
+  /// server decides when a view counts (see [ServerWatchSession]).
+  ServerWatchSession? _serverWatch;
+
+  /// Resolves to whether [_serverWatch] loaded its state from the server.
+  Future<bool>? _serverWatchReady;
   ChapterAudioWatermarkService? _audioWatermarkService;
 
   final _frameCapture = VideoFrameCaptureService();
@@ -952,6 +999,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
       _saveProgressOnExit();
+      // Timers may not run in the background: report what was watched now.
+      unawaited(_serverWatch?.send());
     }
 
     // Only a real departure from the foreground stops playback.
@@ -970,6 +1019,59 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _audioPlayer.pause();
       _recordedPlayer.pause();
     }
+  }
+
+  /// Starts the server-side count for this opening of the lesson. The state
+  /// loads while the player starts; [_initializeVideoPlayer] waits for it.
+  void _startServerWatch() {
+    final chapterId = int.tryParse(widget.chapterId);
+    if (_isOfflineMode || chapterId == null || _serverWatch != null) return;
+    final session = ServerWatchSession(
+      loadState: () => _chapterRepository.getWatchState(chapterId),
+      sendHeartbeat: (body) =>
+          _chapterRepository.sendWatchHeartbeat(chapterId, body),
+      onViews: (count, limit) {
+        if (!mounted) return;
+        setState(() {
+          _currentViews = count;
+          if (limit > 0) _maxViews = limit;
+        });
+      },
+      onDenied: _onServerWatchDenied,
+    );
+    _serverWatch = session;
+    _serverWatchReady = session.load().then((ok) {
+      if (!ok) {
+        debugPrint(
+          '[LectureDetail] watch-state unavailable; using on-device counting',
+        );
+      }
+      return ok;
+    });
+  }
+
+  /// The server refused this opening (views used up on another device, or
+  /// access lost): stop here, as the website does.
+  void _onServerWatchDenied(String state, String? message) {
+    if (!mounted) return;
+    final limitReached = state == 'view_limit_reached';
+    final text = limitReached
+        ? 'course.maximum_views_reached'.tr()
+        : (message?.isNotEmpty == true
+            ? message!
+            : 'course.watch_not_allowed'.tr());
+    setState(() {
+      _canWatch = false;
+      _watchAccessState = state;
+      _errorMessage = text;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: const Color(0xFFFF4B4B),
+        duration: const Duration(seconds: 5),
+      ),
+    );
   }
 
   void _initViewTracker() {
@@ -1149,6 +1251,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     _saveProgressOnExit();
     _watchTracker?.dispose();
+    // Before the player goes: the last report reads its position.
+    _serverWatch?.dispose();
     _audioWatermarkService?.dispose();
     _videoHandler.dispose();
     if (widget.offlineVideoPath != null) {
@@ -1195,7 +1299,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     final currentPosition = _videoHandler.currentPosition.inSeconds;
     final totalDuration = _videoHandler.totalDuration.inSeconds;
-    final watchedSeconds = _watchTracker?.watchedSeconds ?? 0;
     final isCompleted =
         _videoHandler.isCompleted ||
         (totalDuration > 0 && currentPosition >= totalDuration - 5);
@@ -1203,15 +1306,17 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     if (widget.lectureId.isEmpty || totalDuration <= 0) return;
 
     // Saved per chapter, the shape `POST /v1/user-progress` accepts and the
-    // website's "continue watching" reads.
+    // website's "continue watching" reads: where the student stopped. (It used
+    // to send the seconds counted toward a view, which stop growing once the
+    // view counts and overwrote the position the server's heartbeat saved.)
     final chapterIdInt = int.tryParse(widget.chapterId) ?? 0;
     if (chapterIdInt > 0 &&
-        (watchedSeconds != _lastSavedWatchedSeconds || isCompleted)) {
-      _lastSavedWatchedSeconds = watchedSeconds;
+        (currentPosition != _lastSavedWatchedSeconds || isCompleted)) {
+      _lastSavedWatchedSeconds = currentPosition;
       _chapterRepository
           .updateUserProgress(
             chapterId: chapterIdInt,
-            progressSeconds: watchedSeconds,
+            progressSeconds: currentPosition,
             isCompleted: isCompleted,
           )
           .timeout(
@@ -1912,6 +2017,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         final shouldInitVideo =
             (!_isLocked || _canWatch) && _videoUrl.isNotEmpty;
 
+        if (shouldInitVideo) _startServerWatch();
         _initViewTracker();
         setState(() {
           _isLoadingChapter = false;
@@ -2026,10 +2132,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       );
 
       if (!mounted) return;
-      if (controller == null) {
-        if (!_hasVideoError) _onVideoTimeout();
-        return;
-      }
+      // Null means the handler already reported why (onTimeout / onError /
+      // onPlaybackError, each of which moves on by itself), or this player
+      // was replaced while loading. Starting the fallback here as well made
+      // every slow start open two new players.
+      if (controller == null) return;
 
       setState(() {
         _isVideoLoading = false;
@@ -2048,10 +2155,22 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       }
 
       if (!_isOfflineMode && _betterPlayerController != null) {
-        if (_watchTracker == null) {
-          _initViewTracker();
+        final serverCounts = await (_serverWatchReady ?? Future.value(false));
+        if (!mounted || _betterPlayerController == null) return;
+        if (serverCounts) {
+          // The server counts the view; the on-device tracker must not also
+          // send the older one-shot view.
+          _watchTracker?.dispose();
+          _watchTracker = null;
+          _serverWatch!.attach(
+            BetterPlayerWatchPlayback(_betterPlayerController!),
+          );
+        } else {
+          if (_watchTracker == null) {
+            _initViewTracker();
+          }
+          _watchTracker?.attach(_betterPlayerController!);
         }
-        _watchTracker?.attach(_betterPlayerController!);
       }
 
       if (_audioWatermarkService != null &&
@@ -2065,6 +2184,19 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
   }
 
+  /// Takes the player off screen, then releases it: the controller is
+  /// really disposed now, so no widget may still be showing it.
+  Future<void> _releasePlayer() async {
+    if (mounted && !_isVideoLoading) {
+      setState(() => _isVideoLoading = true);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    // Report what was watched while the old player can still be read; the
+    // session goes on and attaches to the new player once it is ready.
+    _serverWatch?.detach();
+    await _videoHandler.dispose();
+  }
+
   Future<bool> _tryNextCandidate() async {
     if (_candidateIndex + 1 < _videoCandidates.length) {
       _candidateIndex++;
@@ -2072,7 +2204,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       debugPrint(
         '[LectureDetail] Fallback triggered: switching to candidate #$_candidateIndex/${_videoCandidates.length}: $_videoUrl',
       );
-      await _videoHandler.dispose();
+      await _releasePlayer();
       await _initializeVideoPlayer();
       return true;
     }
@@ -2151,7 +2283,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     );
     _pendingResumePosition =
         resumeAt > const Duration(seconds: 1) ? resumeAt : null;
-    await _videoHandler.dispose();
+    await _releasePlayer();
     if (!mounted) return;
     await _initializeVideoPlayer();
   }
@@ -2241,7 +2373,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
 
     _videoListenerAdded = false;
-    await _videoHandler.dispose();
+    await _releasePlayer();
     await _initializeVideoPlayer();
 
     if (mounted) {
@@ -2363,10 +2495,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       );
 
       if (!mounted) return;
-      if (controller == null) {
-        if (!_hasVideoError) _onVideoTimeout();
-        return;
-      }
+      // Null means the handler already reported why (onTimeout / onError /
+      // onPlaybackError, each of which moves on by itself), or this player
+      // was replaced while loading. Starting the fallback here as well made
+      // every slow start open two new players.
+      if (controller == null) return;
 
       setState(() {
         _isVideoLoading = false;
@@ -3459,6 +3592,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
               _videoHandler.stillWatchingPromptDuration,
           onStillWatching: _videoHandler.stillWatching,
           sleepPauses: _videoHandler.sleepPauses,
+          watchSession: _serverWatch,
           onExit: () {
             if (mounted) {
               setState(() => _isInFullScreen = false);
@@ -3534,6 +3668,25 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                         onStillWatching: _videoHandler.stillWatching,
                       ),
                     ),
+                    if (_serverWatch != null && !_isInFullScreen)
+                      Positioned.fill(
+                        child: ViewMeterOverlay(
+                          session: _serverWatch!,
+                          controlsVisible: _showControls,
+                          // The back button follows the reading direction;
+                          // the download button stays on the right (right:
+                          // 52, 36 wide). In Arabic both are on the start
+                          // side, so the badges clear them there instead.
+                          badgesStartInset:
+                              Directionality.of(context) == ui.TextDirection.rtl
+                              ? 100
+                              : 56,
+                          badgesEndInset:
+                              Directionality.of(context) == ui.TextDirection.rtl
+                              ? 8
+                              : 100,
+                        ),
+                      ),
                     if (_isEmulator)
                       Positioned(
                         top: 40,
@@ -5008,6 +5161,10 @@ class _FullScreenVideoPlayer extends StatefulWidget {
   final VoidCallback onStillWatching;
   final ValueListenable<int> sleepPauses;
 
+  /// The server-side view count, so its badges and "continue or start over"
+  /// question show while the lecture is fullscreen too.
+  final ServerWatchSession? watchSession;
+
   const _FullScreenVideoPlayer({
     required this.sourceController,
     required this.studentCode,
@@ -5017,6 +5174,7 @@ class _FullScreenVideoPlayer extends StatefulWidget {
     required this.stillWatchingPromptDuration,
     required this.onStillWatching,
     required this.sleepPauses,
+    this.watchSession,
     this.onExit,
   });
 
@@ -5236,6 +5394,15 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
                 onStillWatching: widget.onStillWatching,
               ),
             ),
+            if (widget.watchSession != null)
+              Positioned.fill(
+                child: SafeArea(
+                  child: ViewMeterOverlay(
+                    session: widget.watchSession!,
+                    controlsVisible: _showControls,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

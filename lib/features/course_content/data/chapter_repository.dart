@@ -9,6 +9,7 @@ import '../../../core/local/hive_boxes.dart';
 import '../../../core/local/hive_service.dart';
 import '../../../core/local/models/pending_action.dart';
 import '../../../core/services/offline_view_service.dart';
+import '../../../core/services/server_watch_session.dart';
 
 class ChapterRepository with OfflineFirstRepository {
   final _storage = const FlutterSecureStorage();
@@ -419,4 +420,49 @@ class ChapterRepository with OfflineFirstRepository {
 
   /// How long a view request may take before its answer counts as unknown.
   static const Duration viewRequestTimeout = Duration(seconds: 20);
+
+  /// `GET /v1/chapter/{id}/watch-state`: views left, where the view counts
+  /// and where the student stopped, before the lecture plays.
+  Future<WatchApiResponse> getWatchState(int chapterId) => _watchRequest(
+        ApiConstants.chapterWatchState(chapterId),
+      );
+
+  /// `POST /v1/chapter/{id}/watch`: seconds watched since the last report.
+  /// The server counts the view when this opening reaches its point.
+  Future<WatchApiResponse> sendWatchHeartbeat(
+    int chapterId,
+    Map<String, dynamic> body,
+  ) =>
+      _watchRequest(ApiConstants.chapterWatch(chapterId), body: body);
+
+  Future<WatchApiResponse> _watchRequest(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final token = await getToken();
+    if (token == null) return const WatchApiResponse();
+    final url = Uri.parse('${ApiConstants.baseUrl}$path');
+    final headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+    try {
+      final response = await (body == null
+              ? http.get(url, headers: headers)
+              : http.post(url, headers: headers, body: jsonEncode(body)))
+          .timeout(viewRequestTimeout);
+      Object? data;
+      try {
+        data = jsonDecode(response.body);
+      } catch (_) {}
+      return WatchApiResponse(
+        statusCode: response.statusCode,
+        data: data is Map<String, dynamic> ? data : null,
+      );
+    } catch (e) {
+      debugPrint('[ChapterRepository] $path failed: $e');
+      return const WatchApiResponse();
+    }
+  }
 }

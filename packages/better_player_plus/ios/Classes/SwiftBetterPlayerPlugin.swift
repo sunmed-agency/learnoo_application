@@ -254,7 +254,14 @@ extension SwiftBetterPlayerPlugin {
             }
             result(nil)
         case "dispose":
+            // `clear()` only cancels the asset's loading: the AVPlayer kept
+            // its item and went on buffering the lesson for several seconds
+            // after the app had let it go, next to the player that replaced
+            // it. Stop it and drop the item so a released player is silent
+            // and downloads nothing more.
+            player.pause()
             player.clear()
+            player.player.replaceCurrentItem(with: nil)
             disposeNotificationData(player)
             setRemoteCommandsNotificationNotActive()
             players.removeValue(forKey: textureId)

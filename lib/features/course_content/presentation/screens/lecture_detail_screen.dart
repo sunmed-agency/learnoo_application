@@ -2190,6 +2190,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       setState(() => _isVideoLoading = true);
       await WidgetsBinding.instance.endOfFrame;
     }
+    // Report what was watched while the old player can still be read; the
+    // session goes on and attaches to the new player once it is ready.
+    _serverWatch?.detach();
     await _videoHandler.dispose();
   }
 

@@ -289,8 +289,10 @@ class ServerWatchSession extends ChangeNotifier {
     _pendingMs -= watched * 1000;
 
     final raw = playback.position.inSeconds;
-    // Stopped at the point without an answer: the point is not reached yet.
-    final position = _atPoint && _thresholdSeconds > 0
+    // Until the student agrees, the point is not reached, wherever the player
+    // is: a seek past it used to reach the server before the question showed.
+    final mayCount = _agreed || _sessionCounted;
+    final position = !mayCount && _thresholdSeconds > 0
         ? min(raw, _thresholdSeconds - 1)
         : raw;
     final length = playback.duration.inSeconds;
@@ -302,6 +304,7 @@ class ServerWatchSession extends ChangeNotifier {
         'session_id': sessionId,
         'watched': watched,
         'position': max(0, position),
+        'agreed': mayCount,
         if (length > 0) 'duration': length,
       });
     } catch (_) {

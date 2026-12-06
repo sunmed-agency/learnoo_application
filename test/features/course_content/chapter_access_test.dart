@@ -323,6 +323,244 @@ void main() {
     });
   });
 
+  group('lesson row follows the server\'s watch_access_state', () {
+    /// A row as the current server sends it: the state plus the old flags.
+    Map<String, dynamic> row(
+      String? state, {
+      Object? maxViews,
+      Object? currentViews,
+      Object? videoStatus = 'ready',
+      bool withPdf = false,
+      Object? isActivated,
+      Object? canWatch,
+      Object? isFreePreviewAttachment,
+      String? duration = '12:30',
+    }) {
+      final record = chapter(
+        isActivated: isActivated,
+        canWatch: canWatch,
+        isFreePreviewAttachment: isFreePreviewAttachment,
+        maxViews: maxViews,
+        currentViews: currentViews,
+        withPdf: withPdf,
+        duration: duration,
+      );
+      final attrs = record['attributes'] as Map<String, dynamic>;
+      if (state != null) attrs['watch_access_state'] = state;
+      if (videoStatus != null) attrs['video_status'] = videoStatus;
+      return record;
+    }
+
+    ChapterAccessSummary access(Map<String, dynamic> record) =>
+        summarizeChapterAccess(record, courseLocked: true);
+
+    test('available: the video opens, even when the old flags say locked', () {
+      final a = access(row('available', isActivated: false, canWatch: false));
+      expect(a.watchAccessState, 'available');
+      expect(a.videoOpen, isTrue);
+      expect(a.videoNotReady, isFalse);
+      expect(a.needsActivation, isFalse);
+    });
+
+    test('activation_required: locked, even when the old flags say open', () {
+      final a = access(
+        row('activation_required', isActivated: true, canWatch: true),
+      );
+      expect(a.hasVideo, isTrue);
+      expect(a.videoOpen, isFalse);
+      expect(a.videoLocked, isTrue);
+      expect(a.needsActivation, isTrue);
+    });
+
+    test('video_not_ready: no video button and nothing to activate', () {
+      final a = access(
+        row('video_not_ready', videoStatus: 'processing', isActivated: true),
+      );
+      expect(a.hasVideo, isTrue);
+      expect(a.videoOpen, isFalse);
+      expect(a.videoNotReady, isTrue);
+      expect(a.needsActivation, isFalse);
+    });
+
+    test('view_limit_reached: exhausted whatever the count says', () {
+      final a = access(
+        row('view_limit_reached', maxViews: 5, currentViews: 1),
+      );
+      expect(a.viewsExhausted, isTrue);
+      expect(a.videoOpen, isFalse);
+      expect(a.needsActivation, isTrue);
+    });
+
+    test('available with the count at the limit is exhausted from the list', () {
+      // The server keeps the opening that used the last view playing; from
+      // the list any opening is a new one (the website's rule).
+      expect(
+        access(row('available', maxViews: 3, currentViews: 3)).viewsExhausted,
+        isTrue,
+      );
+      expect(
+        access(row('available', maxViews: 3, currentViews: 2)).viewsExhausted,
+        isFalse,
+      );
+      // No limit: never exhausted.
+      expect(
+        access(row('available', currentViews: 40)).viewsExhausted,
+        isFalse,
+      );
+      // Another state with a full count is that state, not "exhausted".
+      expect(
+        access(
+          row('activation_required', maxViews: 3, currentViews: 3),
+        ).viewsExhausted,
+        isFalse,
+      );
+    });
+
+    test('without the field the old flags still decide', () {
+      final open = access(row(null, videoStatus: null, isActivated: true));
+      expect(open.watchAccessState, isNull);
+      expect(open.videoOpen, isFalse, reason: 'activated but no video URL');
+      final playable = summarizeChapterAccess(
+        chapter(
+          isActivated: true,
+          video: 'https://api.learnoo.app/storage/v.mp4',
+        ),
+        courseLocked: true,
+      );
+      expect(playable.videoOpen, isTrue);
+      final locked = summarizeChapterAccess(
+        chapter(duration: '10:00'),
+        courseLocked: true,
+      );
+      expect(locked.videoLocked, isTrue);
+      expect(
+        summarizeChapterAccess(
+          chapter(isActivated: true, maxViews: 2, currentViews: 2),
+          courseLocked: true,
+        ).viewsExhausted,
+        isTrue,
+      );
+    });
+
+    test('video_status "none" is a PDF-only lesson; any other has a video', () {
+      final pdfOnly = access(
+        row(
+          'available',
+          videoStatus: 'none',
+          withPdf: true,
+          isFreePreviewAttachment: true,
+          duration: '10:00',
+        ),
+      );
+      expect(pdfOnly.hasVideo, isFalse);
+      expect(pdfOnly.isPdfOnly, isTrue);
+      expect(pdfOnly.pdfOpen, isTrue);
+
+      final withheld = access(
+        row('activation_required', videoStatus: 'ready', duration: null),
+      );
+      expect(withheld.hasVideo, isTrue);
+    });
+
+    group('row tags', () {
+      List<ChapterRowTag> tags(
+        Map<String, dynamic> record, {
+        bool hasExam = false,
+      }) => chapterRowTags(
+        access(record),
+        maxViews: chapterMaxViews(record),
+        hasExam: hasExam,
+      );
+
+      test('views badge: "{current} / {max}" with a limit, else unlimited', () {
+        expect(tags(row('available', maxViews: 5, currentViews: 2)), [
+          ChapterRowTag.viewsUsage,
+          ChapterRowTag.videoWatch,
+        ]);
+        expect(tags(row('available')), [
+          ChapterRowTag.viewsUnlimited,
+          ChapterRowTag.videoWatch,
+        ]);
+        expect(tags(row('available', maxViews: 0, currentViews: 9)), [
+          ChapterRowTag.viewsUnlimited,
+          ChapterRowTag.videoWatch,
+        ]);
+      });
+
+      test('has exam', () {
+        expect(tags(row('available'), hasExam: true), [
+          ChapterRowTag.viewsUnlimited,
+          ChapterRowTag.hasExam,
+          ChapterRowTag.videoWatch,
+        ]);
+      });
+
+      test('video not ready replaces the video state; the PDF keeps its own', () {
+        expect(
+          tags(
+            row(
+              'video_not_ready',
+              videoStatus: 'processing',
+              withPdf: true,
+              isActivated: true,
+            ),
+          ),
+          [
+            ChapterRowTag.viewsUnlimited,
+            ChapterRowTag.videoNotReady,
+            ChapterRowTag.pdfOpen,
+          ],
+        );
+      });
+
+      test('activation required', () {
+        expect(tags(row('activation_required', withPdf: true)), [
+          ChapterRowTag.viewsUnlimited,
+          ChapterRowTag.videoLocked,
+          ChapterRowTag.pdfLocked,
+        ]);
+      });
+
+      test('views exhausted shows only that state', () {
+        expect(
+          tags(
+            row(
+              'view_limit_reached',
+              maxViews: 3,
+              currentViews: 3,
+              withPdf: true,
+            ),
+            hasExam: true,
+          ),
+          [
+            ChapterRowTag.viewsUsage,
+            ChapterRowTag.hasExam,
+            ChapterRowTag.viewsExhausted,
+          ],
+        );
+      });
+
+      test('a PDF-only lesson has no views badge', () {
+        expect(
+          tags(
+            row(
+              'available',
+              videoStatus: 'none',
+              withPdf: true,
+              isFreePreviewAttachment: true,
+            ),
+          ),
+          [ChapterRowTag.pdfOpen],
+        );
+      });
+    });
+
+    test('lessons with an exam come from the exams\' chapter_id', () {
+      expect(chapterIdsWithExams([7, null, '12', 0, 7, '', 'x']), {'7', '12'});
+      expect(chapterIdsWithExams(const []), isEmpty);
+    });
+  });
+
   group('a missing view limit is unlimited, never 5', () {
     test('missing, null, 0 and junk all mean no limit', () {
       for (final v in [null, 0, '0', '', 'abc', -3, 0.0]) {

@@ -137,11 +137,24 @@ int normalizedMaxViews(dynamic value) => coercePositiveInt(value) ?? 0;
 bool viewLimitReached({required int currentViews, required int maxViews}) =>
     maxViews > 0 && currentViews >= maxViews;
 
+/// The server's verdict on the chapter's video for this student, or null
+/// when the payload does not carry `watch_access_state`.
+String? chapterWatchAccessState(dynamic chapter) =>
+    coerceString(chapterAttributes(chapter)['watch_access_state']);
+
 /// True when the view allowance is used up and re-activation is needed.
+///
+/// The website's row rule: the server says `view_limit_reached`, or it says
+/// `available` while the count has reached the limit (it keeps the lesson
+/// open for the opening that used the last view, but from a list any opening
+/// is a new one). Without `watch_access_state` the count alone decides. A
+/// missing or zero limit is never exhausted.
 bool chapterViewsExhausted(dynamic chapter) {
+  final state = chapterWatchAccessState(chapter);
   final max = chapterMaxViews(chapter);
-  if (max == null) return false;
-  return chapterCurrentViews(chapter) >= max;
+  final byCount = max != null && chapterCurrentViews(chapter) >= max;
+  if (state == null) return byCount;
+  return state == 'view_limit_reached' || (state == 'available' && byCount);
 }
 
 /// Whether a lesson the server has just let the student open must still be
@@ -296,7 +309,14 @@ int chapterDurationSeconds(dynamic chapter) {
 /// "video + PDF" chapter as PDF-only (client report #9). The dashboard fills
 /// `duration` from the uploaded video, so a locked chapter with a non-zero
 /// duration still has a video behind the lock.
+///
+/// `video_status` comes first, as on the website: `"none"` is the server's
+/// explicit "this lesson has no video", any other value means it has one
+/// (ready, still converting or failed).
 bool chapterHasVideo(dynamic chapter, {required bool courseLocked}) {
+  final status = coerceString(chapterAttributes(chapter)['video_status']);
+  if (status == 'none') return false;
+  if (status != null) return true;
   if (chapterHasVideoContent(chapter)) return true;
   if (isChapterVideoPlayable(chapter, courseLocked: courseLocked)) {
     // Playable yet no URL: the chapter really has no video.
@@ -363,6 +383,11 @@ class ChapterAccessSummary {
   /// Unlocked through the course or an activation code.
   final bool fullyUnlocked;
 
+  /// The server's `watch_access_state` for the video (`available`,
+  /// `activation_required`, `video_not_ready`, `view_limit_reached`, …), or
+  /// null when the payload does not carry it and the older flags decided.
+  final String? watchAccessState;
+
   const ChapterAccessSummary({
     required this.hasVideo,
     required this.hasPdf,
@@ -370,6 +395,7 @@ class ChapterAccessSummary {
     required this.pdfOpen,
     required this.viewsExhausted,
     required this.fullyUnlocked,
+    this.watchAccessState,
   });
 
   /// A video exists but is locked.
@@ -378,23 +404,35 @@ class ChapterAccessSummary {
   /// A PDF exists but is locked.
   bool get pdfLocked => hasPdf && !pdfOpen;
 
+  /// The video is still being prepared on the server: nothing to watch yet
+  /// and no code opens it, so the row shows a tag instead of a video button.
+  bool get videoNotReady => hasVideo && watchAccessState == 'video_not_ready';
+
   /// Something in the chapter needs an activation code.
-  bool get needsActivation => viewsExhausted || videoLocked || pdfLocked;
+  bool get needsActivation =>
+      viewsExhausted || (videoLocked && !videoNotReady) || pdfLocked;
 
   /// The chapter should render as a PDF item (no video at all).
   bool get isPdfOnly => !hasVideo && hasPdf;
 }
 
 /// Summarises [chapter] access using the web's `ChapterRow` rules.
+///
+/// The video follows the server's `watch_access_state` when the payload
+/// carries it — only `available` plays, exactly as the website decides its
+/// video button — and the older flags (`is_activated`, `is_free_preview`,
+/// `can_watch`) only when the field is absent.
 ChapterAccessSummary summarizeChapterAccess(
   dynamic chapter, {
   required bool courseLocked,
 }) {
+  final state = chapterWatchAccessState(chapter);
   final exhausted = chapterViewsExhausted(chapter);
   final hasVideo = chapterHasVideo(chapter, courseLocked: courseLocked);
   final hasPdf = chapterHasPdfAttachment(chapter);
-  final videoPlayable =
-      isChapterVideoPlayable(chapter, courseLocked: courseLocked) &&
+  final videoPlayable = state != null
+      ? state == 'available'
+      : isChapterVideoPlayable(chapter, courseLocked: courseLocked) &&
           !chapterVideoRequiresActivation(chapter, courseLocked: courseLocked);
   final pdfVisible = isChapterPdfVisible(chapter, courseLocked: courseLocked) &&
       !chapterPdfRequiresActivation(chapter, courseLocked: courseLocked);
@@ -405,7 +443,86 @@ ChapterAccessSummary summarizeChapterAccess(
     pdfOpen: !exhausted && hasPdf && pdfVisible,
     viewsExhausted: exhausted,
     fullyUnlocked: isChapterFullyUnlocked(chapter, courseLocked: courseLocked),
+    watchAccessState: state,
   );
+}
+
+/// The small tags under a lesson's title in the lectures list.
+enum ChapterRowTag {
+  /// "{current} / {max} views" — the lesson has a view limit.
+  viewsUsage,
+
+  /// "Unlimited views" — it has none.
+  viewsUnlimited,
+
+  /// One of the course's exams belongs to this lesson.
+  hasExam,
+
+  /// The views are used up: only re-activation is offered.
+  viewsExhausted,
+
+  /// The video can be watched.
+  videoWatch,
+
+  /// The video needs an activation code.
+  videoLocked,
+
+  /// The video is still being prepared: no video button, just this tag.
+  videoNotReady,
+
+  /// The PDF opens (from the tag itself).
+  pdfOpen,
+
+  /// The PDF needs an activation code.
+  pdfLocked,
+
+  /// Nothing to classify: the row is simply locked.
+  locked,
+}
+
+/// Which tags a lesson row shows, in order — the website's `ChapterRow`:
+/// the views badge and "has exam" always, then either "views exhausted"
+/// alone or the video and PDF states.
+List<ChapterRowTag> chapterRowTags(
+  ChapterAccessSummary access, {
+  required int? maxViews,
+  required bool hasExam,
+}) {
+  final tags = <ChapterRowTag>[
+    // Views belong to the video; a PDF-only lesson has no view meter.
+    if (access.hasVideo)
+      (maxViews != null && maxViews > 0)
+          ? ChapterRowTag.viewsUsage
+          : ChapterRowTag.viewsUnlimited,
+    if (hasExam) ChapterRowTag.hasExam,
+  ];
+  if (access.viewsExhausted) {
+    return tags..add(ChapterRowTag.viewsExhausted);
+  }
+  final states = <ChapterRowTag>[
+    if (access.hasVideo)
+      access.videoNotReady
+          ? ChapterRowTag.videoNotReady
+          : access.videoOpen
+              ? ChapterRowTag.videoWatch
+              : ChapterRowTag.videoLocked,
+    if (access.hasPdf)
+      access.pdfOpen ? ChapterRowTag.pdfOpen : ChapterRowTag.pdfLocked,
+  ];
+  if (states.isEmpty) states.add(ChapterRowTag.locked);
+  return tags..addAll(states);
+}
+
+/// Ids of the lessons that have an exam, from the `chapter_id` of the
+/// course's exams (the website's `chapterIdsLinkedToExams`); exams not tied
+/// to a lesson are ignored.
+Set<String> chapterIdsWithExams(Iterable<Object?> examChapterIds) {
+  final ids = <String>{};
+  for (final raw in examChapterIds) {
+    final id = coercePositiveInt(raw);
+    if (id != null) ids.add('$id');
+  }
+  return ids;
 }
 
 /// True when the chapter is PDF-only: no video anywhere, but a PDF/attachment attached.

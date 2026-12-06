@@ -497,7 +497,10 @@
     "resume_body": "Last time you stopped at {}.",
     "resume_warning_counts": "Continuing from here counts a view right away, so watch to the end to make the most of it. Starting over keeps the view until you reach its point.",
     "resume_continue": "Continue",
-    "resume_continue_counts": "Continue (counts a view)"
+    "resume_continue_counts": "Continue (counts a view)",
+    "views_usage_badge": "{} / {} views",
+    "has_exam": "Has exam",
+    "video_not_ready": "Video not ready yet"
   },
   "exams": {
     "title": "Quizzes & Exams",

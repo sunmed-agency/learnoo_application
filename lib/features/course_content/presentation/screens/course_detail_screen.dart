@@ -624,6 +624,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     } else if (!access.hasVideo && !access.hasPdf && access.fullyUnlocked) {
       // The web's fallback: nothing to classify, but unlocked → watch page.
       _navigateToLecture(lecture, chapter);
+    } else if (access.videoNotReady && !access.needsActivation) {
+      // The server is still preparing the video and nothing needs a code:
+      // there is no player to open and no activation to offer. (An open PDF
+      // still opens from its own tag.)
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('course.video_not_ready'.tr())),
+      );
     } else {
       _showChapterAccessSheet(lecture, chapter);
     }
@@ -1893,65 +1900,101 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   /// re-activation prompt once the view allowance is spent. The app collapsed
   /// all of that into a single badge driven by `is_free_preview`, so a chapter
   /// whose PDF was free but whose video was locked looked completely unlocked.
+  ///
+  /// Like the web row it also shows the views badge ("2 / 5 views" or
+  /// "unlimited views"), "has exam", and "video not ready" in place of the
+  /// video state while the server is still preparing the video. Which tags
+  /// show is decided by [chapterRowTags]; this only draws them.
   List<Widget> _buildChapterStateBadges(dynamic lecture, dynamic chapter) {
     final access =
         summarizeChapterAccess(chapter, courseLocked: _isCourseLocked);
+    final maxViews = chapterMaxViews(chapter);
+    final tags = chapterRowTags(
+      access,
+      maxViews: maxViews,
+      hasExam: chapterIdsWithExams(
+        _exams.map((exam) => exam.chapterId),
+      ).contains(_extractChapterId(chapter)),
+    );
 
-    if (access.viewsExhausted) {
-      return [
-        _chapterBadge(
-          'course.views_exhausted'.tr(),
-          const Color(0xFFB91C1C),
-          const Color(0xFFFEF2F2),
-        ),
-      ];
-    }
-
-    final badges = <Widget>[];
-
-    if (access.hasVideo) {
-      badges.add(access.videoOpen
-          ? _chapterBadge(
-              'course.watch'.tr(),
-              const Color(0xFF2DBC77),
-              const Color(0xFFE8F9F0),
-            )
-          : _chapterBadge(
-              'course.locked'.tr(),
-              const Color(0xFF92400E),
-              const Color(0xFFFFF7ED),
-            ));
-    }
-
-    if (access.hasPdf) {
-      badges.add(access.pdfOpen
+    Widget badgeFor(ChapterRowTag tag) {
+      switch (tag) {
+        case ChapterRowTag.viewsUsage:
+          return _chapterBadge(
+            'course.views_usage_badge'.tr(
+              args: ['${chapterCurrentViews(chapter)}', '$maxViews'],
+            ),
+            const Color(0xFF475569),
+            const Color(0xFFF1F5F9),
+          );
+        case ChapterRowTag.viewsUnlimited:
+          return _chapterBadge(
+            'course.views_unlimited'.tr(),
+            const Color(0xFF475569),
+            const Color(0xFFF1F5F9),
+          );
+        case ChapterRowTag.hasExam:
+          return _chapterBadge(
+            'course.has_exam'.tr(),
+            const Color(0xFFC2410C),
+            const Color(0xFFFFF7ED),
+          );
+        case ChapterRowTag.viewsExhausted:
+          return _chapterBadge(
+            'course.views_exhausted'.tr(),
+            const Color(0xFFB91C1C),
+            const Color(0xFFFEF2F2),
+          );
+        case ChapterRowTag.videoWatch:
+          return _chapterBadge(
+            'course.watch'.tr(),
+            const Color(0xFF2DBC77),
+            const Color(0xFFE8F9F0),
+          );
+        case ChapterRowTag.videoLocked:
+          return _chapterBadge(
+            'course.locked'.tr(),
+            const Color(0xFF92400E),
+            const Color(0xFFFFF7ED),
+          );
+        case ChapterRowTag.videoNotReady:
+          return _chapterBadge(
+            'course.video_not_ready'.tr(),
+            const Color(0xFF334155),
+            const Color(0xFFF1F5F9),
+          );
+        case ChapterRowTag.pdfOpen:
           // An open PDF opens straight from its badge, like the web's
           // separate "Open PDF" button.
-          ? GestureDetector(
-              onTap: () => _openChapterPdf(lecture, chapter),
-              child: _chapterBadge(
-                'course.open_file'.tr(),
-                const Color(0xFFE74C3C),
-                const Color(0xFFFFE8E8),
-              ),
-            )
-          : _chapterBadge(
-              'course.requires_unlock'.tr(),
-              const Color(0xFF6B7280),
-              const Color(0xFFF5F5F5),
-            ));
-    }
-
-    if (badges.isEmpty) {
-      badges.add(_chapterBadge(
-        'course.locked'.tr(),
-        Colors.grey,
-        const Color(0xFFF0F2FF),
-      ));
+          return GestureDetector(
+            onTap: () => _openChapterPdf(lecture, chapter),
+            child: _chapterBadge(
+              'course.open_file'.tr(),
+              const Color(0xFFE74C3C),
+              const Color(0xFFFFE8E8),
+            ),
+          );
+        case ChapterRowTag.pdfLocked:
+          return _chapterBadge(
+            'course.requires_unlock'.tr(),
+            const Color(0xFF6B7280),
+            const Color(0xFFF5F5F5),
+          );
+        case ChapterRowTag.locked:
+          return _chapterBadge(
+            'course.locked'.tr(),
+            Colors.grey,
+            const Color(0xFFF0F2FF),
+          );
+      }
     }
 
     return [
-      Wrap(spacing: 6, runSpacing: 6, children: badges),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: tags.map(badgeFor).toList(),
+      ),
     ];
   }
 

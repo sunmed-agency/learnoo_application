@@ -319,7 +319,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
                     : const []);
 
             for (var ch in chsList) {
-              if (ch is Map) {
+              // A hidden lesson's files stay hidden with it.
+              if (ch is Map && !isChapterHiddenFromStudent(ch)) {
                 final chAttrs = ch['attributes'] is Map
                     ? ch['attributes'] as Map
                     : (ch['data'] is Map && (ch['data'] as Map)['attributes'] is Map

@@ -207,6 +207,122 @@ void main() {
     expect(chapterFirstPdfPath(chapter()), isNull);
   });
 
+  group('hidden lessons (port of isChapterHiddenFromStudent)', () {
+    Map<String, dynamic> lesson(Map<String, dynamic> attributes) => {
+      'id': '1',
+      'attributes': attributes,
+    };
+    bool hidden(Map<String, dynamic> attributes, {DateTime? now}) =>
+        isChapterHiddenFromStudent(lesson(attributes), now: now);
+
+    // The website's test cases, in the same order.
+    test('a chapter the server marks not published is hidden', () {
+      expect(hidden({'watch_access_state': 'not_published'}), isTrue);
+      expect(hidden({'watch_access_state': 'available'}), isFalse);
+    });
+
+    test('falls back to the schedule when there is no access state', () {
+      final future = DateTime.now()
+          .add(const Duration(days: 1))
+          .toUtc()
+          .toIso8601String();
+      final past = DateTime.now()
+          .subtract(const Duration(days: 1))
+          .toUtc()
+          .toIso8601String();
+
+      expect(hidden({'schedule': future}), isTrue);
+      expect(hidden({'schedule': past}), isFalse);
+      // `YYYY-MM-DD HH:mm:ss` must be understood.
+      expect(hidden({'schedule_start': '2999-01-01 08:00:00'}), isTrue);
+      expect(hidden({'schedule': null}), isFalse);
+    });
+
+    // The rest of the website's rule, line by line.
+    test('a lesson outside its schedule is hidden', () {
+      expect(hidden({'watch_access_state': 'outside_schedule'}), isTrue);
+      // The server's word wins over dates that look fine.
+      expect(
+        hidden({
+          'watch_access_state': 'outside_schedule',
+          'schedule': '2000-01-01 00:00:00',
+        }),
+        isTrue,
+      );
+    });
+
+    test('states that are shown, locked or not, do not hide the lesson', () {
+      for (final state in [
+        'available',
+        'activation_required',
+        'video_not_ready',
+        'view_limit_reached',
+      ]) {
+        expect(hidden({'watch_access_state': state}), isFalse, reason: state);
+      }
+    });
+
+    final now = DateTime(2026, 6, 15, 12);
+
+    test('schedule_end closes the lesson at that very moment', () {
+      expect(hidden({'schedule_end': '2026-06-15 11:59:59'}, now: now), isTrue);
+      expect(hidden({'schedule_end': '2026-06-15 12:00:00'}, now: now), isTrue);
+      expect(hidden({'schedule_end': '2026-06-15 12:00:01'}, now: now), isFalse);
+    });
+
+    test('the start opens the lesson at that very moment', () {
+      expect(hidden({'schedule': '2026-06-15 12:00:00'}, now: now), isFalse);
+      expect(hidden({'schedule': '2026-06-15 12:00:01'}, now: now), isTrue);
+      expect(
+        hidden({'schedule_start': '2026-06-15 12:00:01'}, now: now),
+        isTrue,
+      );
+    });
+
+    test('inside a window it shows; schedule wins over schedule_start', () {
+      expect(
+        hidden({
+          'schedule_start': '2026-06-01 00:00:00',
+          'schedule_end': '2026-06-30 00:00:00',
+        }, now: now),
+        isFalse,
+      );
+      expect(
+        hidden({
+          'schedule': '2026-06-01 00:00:00',
+          'schedule_start': '2999-01-01 00:00:00',
+        }, now: now),
+        isFalse,
+      );
+    });
+
+    test('empty or unreadable dates never hide a lesson', () {
+      expect(hidden({}), isFalse);
+      expect(hidden({'schedule': '', 'schedule_end': ''}), isFalse);
+      expect(hidden({'schedule': 'soon', 'schedule_end': 'later'}), isFalse);
+      expect(hidden({'schedule_end': null}), isFalse);
+    });
+
+    test('the lectures list leaves hidden lessons out', () {
+      final lecture = {
+        'attributes': {
+          'chapters': [
+            lesson({'title': 'shown'}),
+            lesson({'title': 'a', 'watch_access_state': 'not_published'}),
+            lesson({'title': 'b', 'watch_access_state': 'outside_schedule'}),
+            lesson({'title': 'c', 'schedule_start': '2999-01-01 08:00:00'}),
+            lesson({'title': 'd', 'schedule_end': '2000-01-01 08:00:00'}),
+            lesson({'title': 'locked', 'watch_access_state': 'activation_required'}),
+          ],
+        },
+      };
+      final titles = studentVisibleChapters(
+        lecture,
+      ).map((c) => (c as Map)['attributes']['title']).toList();
+      expect(titles, ['shown', 'locked']);
+    });
+  });
+
   group('a missing view limit is unlimited, never 5', () {
     test('missing, null, 0 and junk all mean no limit', () {
       for (final v in [null, 0, '0', '', 'abc', -3, 0.0]) {

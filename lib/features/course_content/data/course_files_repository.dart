@@ -345,8 +345,9 @@ class CourseFilesRepository with OfflineFirstRepository {
       // Also check attachments nested in lectures > chapters
       final lectures = courseAttributes['lectures'] as List<dynamic>? ?? [];
       for (final lecture in lectures) {
-        final lectureAttrs = lecture['attributes'] ?? {};
-        final chapters = lectureAttrs['chapters'] as List<dynamic>? ?? [];
+        // Files of a lesson the student may not see yet (not published,
+        // outside its schedule) stay hidden with it, as on the website.
+        final chapters = studentVisibleChapters(lecture);
         for (final chapter in chapters) {
           final chapterAttrs = chapter['attributes'] ?? {};
           final chapterId = int.tryParse(chapter['id']?.toString() ?? '');

@@ -430,6 +430,9 @@ bool chapterIsPdfOnly(dynamic chapter, {bool courseLocked = true}) {
 /// Port of the web's `LecturesTab` filter: a chapter with no schedule, or an
 /// unparseable one, is visible; a chapter scheduled in the future is hidden
 /// until its release time. The API sends `YYYY-MM-DD HH:mm:ss` in local time.
+///
+/// Lists use [isChapterHiddenFromStudent], the whole website rule; this is
+/// only its `schedule` part.
 bool isChapterScheduleReleased(dynamic chapter, {DateTime? now}) {
   final raw = coerceString(chapterAttributes(chapter)['schedule'])?.trim();
   if (raw == null || raw.isEmpty) return true;
@@ -438,8 +441,56 @@ bool isChapterScheduleReleased(dynamic chapter, {DateTime? now}) {
   return !parsed.isAfter(now ?? DateTime.now());
 }
 
+/// A schedule timestamp as the website reads it
+/// (`new Date(String(value).replace(' ', 'T'))`): `YYYY-MM-DD HH:mm:ss` and
+/// its `T` form are local time, a trailing `Z` / offset is honoured, a bare
+/// date is midnight UTC. `null` when missing, empty or unparseable.
+DateTime? _parseScheduleTime(dynamic value) {
+  if (value == null || value == false || value == 0) return null;
+  final raw = value.toString();
+  // A date always has its dashes; a bare number is not one.
+  if (raw.isEmpty || !raw.contains('-')) return null;
+  final iso = raw.replaceFirst(' ', 'T');
+  if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(iso)) {
+    return DateTime.tryParse('${iso}T00:00:00Z');
+  }
+  return DateTime.tryParse(iso);
+}
+
+/// Whether a chapter must be hidden from the student entirely — lectures
+/// list, part counters, files and search alike.
+///
+/// Exact port of the website's `isChapterHiddenFromStudent`
+/// (`src/lib/student-chapter-access.ts`): `not_published` is the server's
+/// decision for a lesson whose schedule has not arrived yet and
+/// `outside_schedule` for one whose window is closed; the `schedule` /
+/// `schedule_start` / `schedule_end` timestamps are the fallback for
+/// payloads that do not carry `watch_access_state`. The app used to check
+/// `schedule` only, so a lesson the website hid stayed listed here.
+bool isChapterHiddenFromStudent(dynamic chapter, {DateTime? now}) {
+  final attrs = chapterAttributes(chapter);
+  final state = attrs['watch_access_state'];
+  if (state == 'not_published') return true;
+  if (state == 'outside_schedule') return true;
+
+  final reference = now ?? DateTime.now();
+
+  // `attrs.schedule ?? attrs.schedule_start`: only a missing `schedule`
+  // falls through to `schedule_start`.
+  final scheduledAt = _parseScheduleTime(
+    attrs['schedule'] ?? attrs['schedule_start'],
+  );
+  if (scheduledAt != null && scheduledAt.isAfter(reference)) return true;
+
+  final scheduleEnd = _parseScheduleTime(attrs['schedule_end']);
+  if (scheduleEnd != null && !scheduleEnd.isAfter(reference)) return true;
+
+  return false;
+}
+
 /// The chapters a student sees under a lecture in the "Lectures & PDF" tab:
-/// the lecture's own `chapters` in API order, minus those not yet released.
+/// the lecture's own `chapters` in API order, minus those the website hides
+/// ([isChapterHiddenFromStudent]).
 ///
 /// Exams and live rooms are separate course attributes (`exams`,
 /// `live_rooms`) and never belong in this list.
@@ -458,7 +509,9 @@ List<dynamic> studentVisibleChapters(dynamic lecture, {DateTime? now}) {
           : const [];
   final reference = now ?? DateTime.now();
   return list
-      .where((ch) => ch is Map && isChapterScheduleReleased(ch, now: reference))
+      .where(
+        (ch) => ch is Map && !isChapterHiddenFromStudent(ch, now: reference),
+      )
       .toList();
 }
 

@@ -45,6 +45,8 @@ import '../../../notes/presentation/screens/summary_detail_screen.dart';
 import '../../../profile/presentation/screens/my_profile_screen.dart';
 import '../../data/department_repository.dart';
 import '../../domain/continue_watching_access.dart';
+import '../../domain/home_sections.dart';
+import '../../../../core/services/app_config_service.dart';
 import '../widgets/continue_watching_footer.dart';
 import '../../../course_content/services/attachment_permission_service.dart';
 import '../../../search/data/search_repository.dart';
@@ -760,120 +762,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_searchController.text.isNotEmpty) ...[
                       _buildSearchResults(),
                     ] else ...[
-                      FeatureVisibility(
-                        featureKey: 'feature_continue_watching',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildSectionHeader('home.continue_watching'.tr()),
-                            const SizedBox(height: 20),
-                            _buildContinueWatching(),
-                            const SizedBox(height: 32),
-                          ],
-                        ),
-                      ),
-                      _buildSectionHeaderWithAction(
-                        'home.my_subjects'.tr(),
-                        'home.view_all'.tr(),
-                        () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const CategoryTreeScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      _buildSubjectsList(),
-                      const SizedBox(height: 32),
-                      _buildSectionHeader('home.my_courses_title'.tr()),
-                      const SizedBox(height: 20),
-                      _buildCoursesList(),
-                      const SizedBox(height: 32),
-                      _buildSectionHeaderWithAction(
-                        'home.latest_posts'.tr(),
-                        'home.view_all'.tr(),
-                        () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const CommunityScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      _buildLatestPostsList(),
-                      const SizedBox(height: 32),
-                      _buildSectionHeaderWithAction(
-                        'home.newest_exams'.tr(),
-                        'home.view_all'.tr(),
-                        () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const ExamsListScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      _buildNewestExamsList(),
-                      const SizedBox(height: 32),
-                      _buildSectionHeader('home.upcoming_live_classes'.tr()),
-                      const SizedBox(height: 20),
-                      _buildLiveClassesList(),
-                      const SizedBox(height: 32),
-                      _buildSectionHeaderWithAction(
-                        'home.new_notes'.tr(),
-                        'home.view_all'.tr(),
-                        () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const SummariesListScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      _buildNotesSummariesList(),
-                      const SizedBox(height: 32),
-                      FeatureVisibility(
-                        featureKey: 'feature_electronic_library',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildSectionHeaderWithAction(
-                              'home.electronic_library'.tr(),
-                              'home.view_all'.tr(),
-                              () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        const ElectronicLibraryScreen(),
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 20),
-                            _buildLibraryList(),
-                            const SizedBox(height: 32),
-                          ],
-                        ),
-                      ),
-                      _buildSectionHeaderWithAction(
-                        'schedules.title'.tr(),
-                        'home.view_all'.tr(),
-                        () => Navigator.push(context, MaterialPageRoute(
-                          builder: (_) => const SchedulesScreen(),
-                        )),
-                      ),
-                      const SizedBox(height: 20),
-                      ScheduleList(key: _schedulesKey, limit: 3),
-                      const SizedBox(height: 32),
+                      for (final block in homeBlocksFor(
+                        AppConfigService().config.homeSections,
+                      ))
+                        ..._buildHomeBlock(block),
                     ],
                   ],
                 ),
@@ -883,6 +775,155 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+
+  /// One block of the home page. Which blocks are drawn and in what order
+  /// comes from the server (app config `home.sections`, see [homeBlocksFor]);
+  /// the feature flags inside still apply on top.
+  List<Widget> _buildHomeBlock(HomeBlock block) {
+    switch (block) {
+      case HomeBlock.continueWatching:
+        return [
+            FeatureVisibility(
+              featureKey: 'feature_continue_watching',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSectionHeader('home.continue_watching'.tr()),
+                  const SizedBox(height: 20),
+                  _buildContinueWatching(),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+        ];
+      case HomeBlock.subjects:
+        return [
+            _buildSectionHeaderWithAction(
+              'home.my_subjects'.tr(),
+              'home.view_all'.tr(),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const CategoryTreeScreen(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            _buildSubjectsList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.courses:
+        return [
+            _buildSectionHeader('home.my_courses_title'.tr()),
+            const SizedBox(height: 20),
+            _buildCoursesList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.latestPosts:
+        return [
+            _buildSectionHeaderWithAction(
+              'home.latest_posts'.tr(),
+              'home.view_all'.tr(),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const CommunityScreen(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            _buildLatestPostsList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.latestExams:
+        return [
+            _buildSectionHeaderWithAction(
+              'home.newest_exams'.tr(),
+              'home.view_all'.tr(),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const ExamsListScreen(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            _buildNewestExamsList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.liveClasses:
+        return [
+            _buildSectionHeader('home.upcoming_live_classes'.tr()),
+            const SizedBox(height: 20),
+            _buildLiveClassesList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.notes:
+        return [
+            _buildSectionHeaderWithAction(
+              'home.new_notes'.tr(),
+              'home.view_all'.tr(),
+              () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const SummariesListScreen(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            _buildNotesSummariesList(),
+            const SizedBox(height: 32),
+        ];
+      case HomeBlock.libraries:
+        return [
+            FeatureVisibility(
+              featureKey: 'feature_electronic_library',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSectionHeaderWithAction(
+                    'home.electronic_library'.tr(),
+                    'home.view_all'.tr(),
+                    () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              const ElectronicLibraryScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  _buildLibraryList(),
+                  const SizedBox(height: 32),
+                ],
+              ),
+            ),
+        ];
+      case HomeBlock.schedules:
+        return [
+            _buildSectionHeaderWithAction(
+              'schedules.title'.tr(),
+              'home.view_all'.tr(),
+              () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const SchedulesScreen(),
+              )),
+            ),
+            const SizedBox(height: 20),
+            ScheduleList(key: _schedulesKey, limit: 3),
+            const SizedBox(height: 32),
+        ];
+    }
   }
 
   Widget _buildHeader() {

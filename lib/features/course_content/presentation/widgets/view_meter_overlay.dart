@@ -13,7 +13,9 @@ import '../../../../core/services/server_watch_session.dart';
 ///   the last minute before the point;
 /// * at the point the video stops and asks: continue (the view counts) or
 ///   start over (it does not);
-/// * a notice when the view was just counted.
+/// * a notice when the view was just counted;
+/// * when the lesson was left part-way, the question "continue where you
+///   stopped?" before it plays, in the same dialog.
 ///
 /// Everything it shows comes from [session], which gets it from the server.
 class ViewMeterOverlay extends StatelessWidget {
@@ -40,6 +42,9 @@ class ViewMeterOverlay extends StatelessWidget {
   static const Key continueKey = Key('view-point-continue');
   static const Key startOverKey = Key('view-point-start-over');
   static const Key countedNoticeKey = Key('view-counted-notice');
+  static const Key resumeDialogKey = Key('view-resume-dialog');
+  static const Key resumeContinueKey = Key('view-resume-continue');
+  static const Key resumeStartOverKey = Key('view-resume-start-over');
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +84,48 @@ class ViewMeterOverlay extends StatelessWidget {
                 right: 8,
                 child: _CountedNotice(key: ValueKey(session.countedAt)),
               ),
-            if (session.atPoint) _PointDialog(session: session),
+            if (session.atPoint)
+              _ChoiceDialog(
+                dialogKey: pointDialogKey,
+                continueKey: continueKey,
+                startOverKey: startOverKey,
+                title: 'course.view_point_title'.tr(),
+                warning:
+                    (session.isLastView
+                            ? 'course.view_point_warning_last'
+                            : 'course.view_point_warning')
+                        .tr(),
+                continueLabel: 'course.view_point_continue'.tr(),
+                onContinue: session.continueAndCount,
+                onStartOver: session.startOver,
+                startOverFirst: false,
+              )
+            else if (session.resumeOffered)
+              // Continue from where the student stopped, or start over. When
+              // that place is past the point, continuing counts a view at
+              // once: the dialog says so and "start over" is the main button.
+              _ChoiceDialog(
+                dialogKey: resumeDialogKey,
+                continueKey: resumeContinueKey,
+                startOverKey: resumeStartOverKey,
+                title: 'course.resume_title'.tr(),
+                body: 'course.resume_body'.tr(
+                  args: [_clock(session.resumeSeconds)],
+                ),
+                warning: session.resumeCounts
+                    ? 'course.resume_warning_counts'.tr()
+                    : null,
+                continueLabel:
+                    (session.resumeCounts
+                            ? 'course.resume_continue_counts'
+                            : 'course.resume_continue')
+                        .tr(),
+                onContinue: () =>
+                    session.answerResume(continueFromSaved: true),
+                onStartOver: () =>
+                    session.answerResume(continueFromSaved: false),
+                startOverFirst: session.resumeCounts,
+              ),
           ],
         );
       },
@@ -173,11 +219,79 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// The video stopped at the point: continue (counts a view) or start over.
-class _PointDialog extends StatelessWidget {
-  const _PointDialog({required this.session});
+/// A choice over the stopped video: continue or start over. Used at the
+/// counting point and for "continue where you stopped?" (the website's
+/// `ChoiceDialog`), so both look the same.
+class _ChoiceDialog extends StatelessWidget {
+  const _ChoiceDialog({
+    required this.dialogKey,
+    required this.continueKey,
+    required this.startOverKey,
+    required this.title,
+    required this.continueLabel,
+    required this.onContinue,
+    required this.onStartOver,
+    required this.startOverFirst,
+    this.body,
+    this.warning,
+  });
 
-  final ServerWatchSession session;
+  final Key dialogKey;
+  final Key continueKey;
+  final Key startOverKey;
+  final String title;
+
+  /// A plain line under the title, e.g. where the student stopped.
+  final String? body;
+
+  /// The highlighted warning; left out when continuing costs nothing.
+  final String? warning;
+  final String continueLabel;
+  final VoidCallback onContinue;
+  final VoidCallback onStartOver;
+
+  /// Makes "start over" the main (filled) button: continuing counts a view.
+  final bool startOverFirst;
+
+  static const TextStyle _buttonText = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+  );
+
+  Widget _button({
+    required Key key,
+    required bool primary,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    if (primary) {
+      return FilledButton.icon(
+        key: key,
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF2137D6),
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          textStyle: _buttonText,
+        ),
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      );
+    }
+    return OutlinedButton.icon(
+      key: key,
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xFF0F172A),
+        side: const BorderSide(color: Color(0xFF475569), width: 1.5),
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        textStyle: _buttonText,
+      ),
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +308,7 @@ class _PointDialog extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Container(
-                key: ViewMeterOverlay.pointDialogKey,
+                key: dialogKey,
                 width: 320,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
@@ -207,7 +321,7 @@ class _PointDialog extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'course.view_point_title'.tr(),
+                      title,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 17,
@@ -215,62 +329,56 @@ class _PointDialog extends StatelessWidget {
                         color: Color(0xFF0F172A),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFF59E0B)),
-                      ),
-                      child: Text(
-                        (session.isLastView
-                                ? 'course.view_point_warning_last'
-                                : 'course.view_point_warning')
-                            .tr(),
+                    if (body != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        body!,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontSize: 14,
                           height: 1.5,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF78350F),
+                          color: Color(0xFF334155),
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ),
+                    ],
+                    if (warning != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFF59E0B)),
+                        ),
+                        child: Text(
+                          warning!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF78350F),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
-                    FilledButton.icon(
-                      key: ViewMeterOverlay.continueKey,
-                      onPressed: session.continueAndCount,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2137D6),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        textStyle: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      icon: const Icon(Icons.play_circle_outline, size: 18),
-                      label: Text('course.view_point_continue'.tr()),
+                    _button(
+                      key: continueKey,
+                      primary: !startOverFirst,
+                      icon: Icons.play_circle_outline,
+                      label: continueLabel,
+                      onPressed: onContinue,
                     ),
                     const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      key: ViewMeterOverlay.startOverKey,
-                      onPressed: session.startOver,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0F172A),
-                        side: const BorderSide(
-                          color: Color(0xFF475569),
-                          width: 1.5,
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        textStyle: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      icon: const Icon(Icons.replay, size: 18),
-                      label: Text('course.view_point_start_over'.tr()),
+                    _button(
+                      key: startOverKey,
+                      primary: startOverFirst,
+                      icon: Icons.replay,
+                      label: 'course.view_point_start_over'.tr(),
+                      onPressed: onStartOver,
                     ),
                   ],
                 ),

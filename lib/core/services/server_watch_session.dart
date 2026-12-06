@@ -46,6 +46,10 @@ class WatchApiResponse {
 /// When the video reaches the point the session stops it and asks the student:
 /// continue (the view counts) or start over (it does not). An opening that
 /// already counted plays on to the end.
+///
+/// A lesson the student left part-way asks first whether to continue from
+/// there or start over ([offerResume]); when that place is past the point,
+/// continuing is the agreement to count the view.
 class ServerWatchSession extends ChangeNotifier {
   ServerWatchSession({
     required Future<WatchApiResponse> Function() loadState,
@@ -163,6 +167,8 @@ class ServerWatchSession extends ChangeNotifier {
   bool _agreed = false;
   bool _crossing = false;
   bool _disposed = false;
+  bool _resumeAsked = false;
+  bool _resumeOffered = false;
 
   /// Whether the session is stopped for good (the server refused it).
   bool get stopped => _stopped;
@@ -239,7 +245,7 @@ class ServerWatchSession extends ChangeNotifier {
     }
 
     // While waiting for the choice the video stays stopped.
-    if (_atPoint) {
+    if (_atPoint || _resumeOffered) {
       if (playing) unawaited(playback.pause());
       return;
     }
@@ -281,6 +287,97 @@ class ServerWatchSession extends ChangeNotifier {
 
   /// The student already agreed (e.g. chose to resume past the point).
   void allowCount() => _agreed = true;
+
+  // ── "Continue where you stopped?" ─────────────────────────────────────────
+
+  /// A saved place nearer than this to the start or to the end is not worth
+  /// asking about (the website's `RESUME_MIN_SECONDS`).
+  static const int resumeMinSeconds = 15;
+
+  /// The question is only asked while the lesson is still at its start; a
+  /// student who already moved the player has chosen where to watch.
+  static const int resumeMaxStartSeconds = 10;
+
+  /// Whether a lesson that is being opened should ask "continue where you
+  /// stopped?" — the website's `offerResume`: the saved place is at least
+  /// [resumeMinSeconds] in and more than that before the end ([duration] 0 =
+  /// not known yet), and the player is still at the start.
+  static bool resumeWorthOffering({
+    required int savedSeconds,
+    required int durationSeconds,
+    required int currentSeconds,
+  }) {
+    if (savedSeconds < resumeMinSeconds) return false;
+    if (durationSeconds > 0 &&
+        savedSeconds >= durationSeconds - resumeMinSeconds) {
+      return false;
+    }
+    return currentSeconds <= resumeMaxStartSeconds;
+  }
+
+  /// The resume question is open: the video waits, stopped at the start.
+  bool get resumeOffered => _resumeOffered;
+
+  /// Continuing from the saved place counts a view at once: it is at or past
+  /// the counting point (the website's `resumeCounts`).
+  bool get resumeCounts =>
+      _thresholdSeconds > 0 && _resumeSeconds >= _thresholdSeconds;
+
+  /// Opens the resume question when the saved place is worth it, at most
+  /// once per opening and never after this opening counted a view. Call it
+  /// after [attach]. Returns whether the question is now open; the video is
+  /// then stopped and taken back to the start until the student answers.
+  bool offerResume() {
+    final playback = _playback;
+    if (_disposed ||
+        _stopped ||
+        !_tracked ||
+        playback == null ||
+        _resumeAsked ||
+        _sessionCounted ||
+        _atPoint) {
+      return false;
+    }
+    if (!resumeWorthOffering(
+      savedSeconds: _resumeSeconds,
+      durationSeconds: playback.duration.inSeconds,
+      currentSeconds: playback.position.inSeconds,
+    )) {
+      return false;
+    }
+    _resumeAsked = true;
+    _resumeOffered = true;
+    _notify();
+    unawaited(_holdAtStart(playback));
+    return true;
+  }
+
+  Future<void> _holdAtStart(WatchPlayback playback) async {
+    await playback.pause();
+    if (playback.position > Duration.zero) {
+      await playback.seekTo(Duration.zero);
+    }
+    if (identical(_playback, playback)) _lastPosition = Duration.zero;
+  }
+
+  /// The student's answer to the resume question: carry on from the saved
+  /// place, or from the start. Continuing from a place at or past the
+  /// counting point is the agreement to count the view, so the point does
+  /// not ask a second time.
+  Future<void> answerResume({required bool continueFromSaved}) async {
+    if (!_resumeOffered) return;
+    _resumeOffered = false;
+    if (continueFromSaved && resumeCounts) allowCount();
+    _notify();
+    final playback = _playback;
+    if (playback == null) return;
+    final target = continueFromSaved
+        ? Duration(seconds: _resumeSeconds)
+        : Duration.zero;
+    await playback.seekTo(target);
+    if (identical(_playback, playback)) _lastPosition = target;
+    await playback.play();
+  }
 
   void _crossOnce() {
     if (_crossing) return;
@@ -346,6 +443,7 @@ class ServerWatchSession extends ChangeNotifier {
       // A new opening after the views were used up, or access was lost.
       _stopped = true;
       _atPoint = false;
+      _resumeOffered = false;
       _sampler?.cancel();
       _heartbeat?.cancel();
       await playback.pause();

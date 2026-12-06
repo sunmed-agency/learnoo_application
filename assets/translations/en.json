@@ -492,7 +492,12 @@
     "view_counted_title": "A view was counted.",
     "view_counted_body": "Keep the lesson open and watch to the end to make the most of it. If you close it, next time counts a new view.",
     "watch_not_allowed": "You cannot watch this lesson right now.",
-    "views_unlimited": "Unlimited views"
+    "views_unlimited": "Unlimited views",
+    "resume_title": "Continue where you stopped?",
+    "resume_body": "Last time you stopped at {}.",
+    "resume_warning_counts": "Continuing from here counts a view right away, so watch to the end to make the most of it. Starting over keeps the view until you reach its point.",
+    "resume_continue": "Continue",
+    "resume_continue_counts": "Continue (counts a view)"
   },
   "exams": {
     "title": "Quizzes & Exams",

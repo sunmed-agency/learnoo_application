@@ -2289,9 +2289,18 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
             _currentViews = session.count + queued;
           });
         }
+        // A student whose views are counted is asked first, as on the
+        // website: "continue where you stopped?" (the session holds the video
+        // at the start until the answer). Staff, whose watching is not
+        // tracked and who see no view meter, carry on silently as before.
+        final askResume =
+            serverCounts &&
+            resumeAt == null &&
+            _serverWatch!.tracked &&
+            !_serverResumeApplied;
         // Before the session follows the player: its first report must not
         // save "second 0" over the place the student is about to resume from.
-        if (serverCounts && resumeAt == null) {
+        if (serverCounts && resumeAt == null && !_serverWatch!.tracked) {
           await _resumeWhereStudentStopped(controller);
           if (!mounted || !identical(_betterPlayerController, controller)) {
             return;
@@ -2305,6 +2314,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           _serverWatch!.attach(
             BetterPlayerWatchPlayback(_betterPlayerController!),
           );
+          if (askResume) {
+            _serverResumeApplied = true;
+            if (_serverWatch!.offerResume()) _revealControls();
+          }
         } else {
           if (_watchTracker == null) {
             _initViewTracker();

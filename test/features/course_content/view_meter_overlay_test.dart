@@ -65,16 +65,18 @@ void main() {
     WidgetTester tester, {
     required String language,
     required Size size,
+    int resumeSeconds = 0,
   }) async {
     final playback = _FakePlayback();
     final session = ServerWatchSession(
-      loadState: () async => const WatchApiResponse(
+      loadState: () async => WatchApiResponse(
         statusCode: 200,
         data: {
           'tracked': true,
           'percent': 50,
           'threshold_seconds': 600,
-          'views': {'count': 1, 'limit': 3, 'remaining': 2},
+          'views': const {'count': 1, 'limit': 3, 'remaining': 2},
+          'resume_seconds': resumeSeconds,
         },
       ),
       sendHeartbeat: (_) async => const WatchApiResponse(
@@ -173,6 +175,133 @@ void main() {
     expect(find.byKey(ViewMeterOverlay.pointDialogKey), findsNothing);
     expect(playback.calls.last, 'play');
     session.dispose();
+  });
+
+  group('continue where you stopped?', () {
+    const resumeTexts = {
+      'ar': (
+        title: 'تكمّل من حيث وقفت؟',
+        body: 'آخر مرة وقفت عند 5:00.',
+        bodyPast: 'آخر مرة وقفت عند 11:40.',
+        continueLabel: 'كمّل من هنا',
+        continueCounts: 'كمّل من هنا (تتحسب مشاهدة)',
+        startOver: 'ابدأ من الأول',
+        warningStart: 'لو كمّلت من النقطة دي',
+      ),
+      'en': (
+        title: 'Continue where you stopped?',
+        body: 'Last time you stopped at 5:00.',
+        bodyPast: 'Last time you stopped at 11:40.',
+        continueLabel: 'Continue',
+        continueCounts: 'Continue (counts a view)',
+        startOver: 'Start over',
+        warningStart: 'Continuing from here counts a view right away',
+      ),
+    };
+
+    for (final language in resumeTexts.keys) {
+      final t = resumeTexts[language]!;
+      for (final entry in sizes.entries) {
+        testWidgets(
+          '$language ${entry.key}: before the point it only asks',
+          (tester) async {
+            final (session, playback) = await pump(
+              tester,
+              language: language,
+              size: entry.value,
+              resumeSeconds: 300,
+            );
+            expect(find.byKey(ViewMeterOverlay.resumeDialogKey), findsNothing);
+
+            expect(session.offerResume(), isTrue);
+            await tester.pumpAndSettle();
+
+            expect(find.text(t.title), findsOneWidget);
+            expect(find.text(t.body), findsOneWidget);
+            expect(find.text(t.continueLabel), findsOneWidget);
+            expect(find.text(t.startOver), findsOneWidget);
+            expect(find.textContaining(t.warningStart), findsNothing);
+            // Continuing costs nothing: it is the main button.
+            expect(
+              tester.widget(find.byKey(ViewMeterOverlay.resumeContinueKey)),
+              isA<FilledButton>(),
+            );
+            expect(
+              tester.widget(find.byKey(ViewMeterOverlay.resumeStartOverKey)),
+              isA<OutlinedButton>(),
+            );
+            expect(playback.isPlaying, isFalse);
+            expect(playback.position, Duration.zero);
+            expect(tester.takeException(), isNull); // no overflow
+
+            await tester.tap(find.byKey(ViewMeterOverlay.resumeContinueKey));
+            await tester.pumpAndSettle();
+            expect(find.byKey(ViewMeterOverlay.resumeDialogKey), findsNothing);
+            expect(playback.calls, containsAllInOrder(['seek:300', 'play']));
+            session.dispose();
+          },
+        );
+
+        testWidgets(
+          '$language ${entry.key}: past the point it warns and prefers start over',
+          (tester) async {
+            final (session, playback) = await pump(
+              tester,
+              language: language,
+              size: entry.value,
+              resumeSeconds: 700,
+            );
+            expect(session.offerResume(), isTrue);
+            await tester.pumpAndSettle();
+
+            expect(find.text(t.title), findsOneWidget);
+            expect(find.text(t.bodyPast), findsOneWidget);
+            expect(find.text(t.continueCounts), findsOneWidget);
+            expect(find.textContaining(t.warningStart), findsOneWidget);
+            // Continuing counts a view: start over is the main button.
+            expect(
+              tester.widget(find.byKey(ViewMeterOverlay.resumeStartOverKey)),
+              isA<FilledButton>(),
+            );
+            expect(
+              tester.widget(find.byKey(ViewMeterOverlay.resumeContinueKey)),
+              isA<OutlinedButton>(),
+            );
+            expect(tester.takeException(), isNull); // no overflow
+
+            await tester.tap(find.byKey(ViewMeterOverlay.resumeStartOverKey));
+            await tester.pumpAndSettle();
+            expect(find.byKey(ViewMeterOverlay.resumeDialogKey), findsNothing);
+            expect(playback.calls, containsAllInOrder(['seek:0', 'play']));
+            expect(session.atPoint, isFalse);
+            session.dispose();
+          },
+        );
+      }
+    }
+
+    testWidgets('continuing past the point does not ask a second time', (
+      tester,
+    ) async {
+      final (session, playback) = await pump(
+        tester,
+        language: 'ar',
+        size: sizes['inline portrait']!,
+        resumeSeconds: 700,
+      );
+      session.offerResume();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ViewMeterOverlay.resumeContinueKey));
+      await tester.pumpAndSettle();
+      session.sample();
+      await tester.pumpAndSettle();
+
+      expect(playback.position, const Duration(seconds: 700));
+      expect(find.byKey(ViewMeterOverlay.resumeDialogKey), findsNothing);
+      expect(find.byKey(ViewMeterOverlay.pointDialogKey), findsNothing);
+      session.dispose();
+    });
   });
 }
 

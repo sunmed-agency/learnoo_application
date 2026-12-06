@@ -406,4 +406,169 @@ void main() {
       session.dispose();
     });
   });
+
+  group('"continue where you stopped?" (the website\'s offerResume)', () {
+    Future<ServerWatchSession> opened({
+      required int resume,
+      bool tracked = true,
+      int threshold = 600,
+    }) async {
+      final session = makeSession(
+        state: WatchApiResponse(
+          statusCode: 200,
+          data: {
+            ..._state(tracked: tracked, threshold: threshold),
+            'resume_seconds': resume,
+          },
+        ),
+      );
+      await session.load();
+      session.attach(playback);
+      return session;
+    }
+
+    test('worth asking: 15 s in, more than 15 s before the end, at the start', () {
+      bool worth(int saved, {int duration = 1200, int current = 0}) =>
+          ServerWatchSession.resumeWorthOffering(
+            savedSeconds: saved,
+            durationSeconds: duration,
+            currentSeconds: current,
+          );
+      expect(worth(14), isFalse);
+      expect(worth(15), isTrue);
+      expect(worth(1184), isTrue);
+      expect(worth(1185), isFalse, reason: 'within 15 s of the end');
+      expect(worth(1200), isFalse);
+      // The length is not known yet: only the start is checked.
+      expect(worth(5000, duration: 0), isTrue);
+      // The student already moved the player.
+      expect(worth(300, current: 11), isFalse);
+      expect(worth(300, current: 10), isTrue);
+    });
+
+    test('asks, and holds the video stopped at the start', () async {
+      final session = await opened(resume: 300);
+      playback.position = const Duration(seconds: 2);
+
+      expect(session.offerResume(), isTrue);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(session.resumeOffered, isTrue);
+      expect(session.resumeCounts, isFalse);
+      expect(playback.calls, ['pause', 'seek:0']);
+      expect(playback.position, Duration.zero);
+
+      // Something starts the player again: it is stopped, and nothing is
+      // counted or asked at the point while the question is open.
+      playback.isPlaying = true;
+      session.sample();
+      expect(playback.isPlaying, isFalse);
+      expect(session.atPoint, isFalse);
+      expect(sent, isEmpty, reason: 'second 0 must not overwrite the saved place');
+      session.dispose();
+    });
+
+    test('continue goes to the saved place and plays', () async {
+      final session = await opened(resume: 300);
+      session.offerResume();
+      await Future<void>.delayed(Duration.zero);
+      playback.calls.clear();
+
+      await session.answerResume(continueFromSaved: true);
+
+      expect(session.resumeOffered, isFalse);
+      expect(playback.calls, ['seek:300', 'play']);
+      // The jump is not watching, and the point still asks later.
+      session.sample();
+      playback.playFor(session, 3);
+      expect(await session.send(), isTrue);
+      expect(sent.single['watched'], 3);
+      expect(sent.single['agreed'], isFalse);
+      session.dispose();
+    });
+
+    test('start over plays from the start and keeps the view', () async {
+      final session = await opened(resume: 700);
+      session.offerResume();
+      await Future<void>.delayed(Duration.zero);
+      playback.calls.clear();
+
+      expect(session.resumeCounts, isTrue);
+      await session.answerResume(continueFromSaved: false);
+
+      expect(playback.calls, ['seek:0', 'play']);
+      expect(sent, isEmpty);
+      // Reaching the point later still asks.
+      playback.position = const Duration(seconds: 600);
+      session.sample();
+      expect(session.atPoint, isTrue);
+      session.dispose();
+    });
+
+    test('continuing past the point counts the view without a second question',
+        () async {
+      final session = await opened(resume: 700);
+      session.offerResume();
+      await Future<void>.delayed(Duration.zero);
+      replies.add(
+        const WatchApiResponse(
+          statusCode: 200,
+          data: {
+            'tracked': true,
+            'counted': true,
+            'session_counted': true,
+            'views': {'count': 2, 'limit': 3, 'remaining': 1},
+          },
+        ),
+      );
+
+      await session.answerResume(continueFromSaved: true);
+      session.sample();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(session.atPoint, isFalse, reason: 'already agreed in the dialog');
+      expect(sent.single['agreed'], isTrue);
+      expect(sent.single['position'], 700);
+      expect(session.sessionCounted, isTrue);
+      expect(views, [
+        [2, 3],
+      ]);
+      session.dispose();
+    });
+
+    test('asked once per opening, and not for a place near the start or end',
+        () async {
+      final session = await opened(resume: 300);
+      expect(session.offerResume(), isTrue);
+      await session.answerResume(continueFromSaved: false);
+      playback.position = Duration.zero;
+      expect(session.offerResume(), isFalse);
+      session.dispose();
+
+      final early = await opened(resume: 10);
+      expect(early.offerResume(), isFalse);
+      early.dispose();
+
+      final late = await opened(resume: 1190);
+      expect(late.offerResume(), isFalse);
+      late.dispose();
+    });
+
+    test('not asked once this opening counted a view, or at the point',
+        () async {
+      final session = await opened(resume: 300);
+      playback.position = const Duration(seconds: 600);
+      session.sample();
+      expect(session.atPoint, isTrue);
+      expect(session.offerResume(), isFalse);
+      session.dispose();
+    });
+
+    test('staff (not tracked) are never asked', () async {
+      final session = await opened(resume: 300, tracked: false);
+      expect(session.offerResume(), isFalse);
+      expect(session.resumeOffered, isFalse);
+      expect(playback.calls, isEmpty);
+    });
+  });
 }

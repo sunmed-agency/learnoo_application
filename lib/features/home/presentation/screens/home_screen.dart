@@ -87,8 +87,6 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _userUniversityId;
   String? _userFacultyId;
   List<String> _userCenterIds = [];
-  List<dynamic> _allCenters = [];
-  List<dynamic> _allFaculties = [];
   List<dynamic> _allDepartments = []; // Unfiltered list for navigation
   List<dynamic> _courses = [];
   List<dynamic> _subjects = [];
@@ -166,6 +164,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // nothing flashes content from a course the student is not enrolled in.
     _loadScopeThenSections();
     _loadUserData();
+    // The student's courses need nothing from the profile: asked for at once
+    // instead of after the profile and the subjects.
+    _loadCourses();
   }
 
   /// Loads the student's course scope, then every section that filters by it.
@@ -553,41 +554,15 @@ class _HomeScreenState extends State<HomeScreen> {
           _userCenterIds = centerIds;
           _isLoading = false;
         });
-
-        // Load centers and faculties for hierarchy validation
-        await _loadCentersAndFaculties();
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
-  }
-
-  Future<void> _loadCentersAndFaculties() async {
-    try {
-      // Load centers
-      final centersResult = await _departmentRepository.getCenters();
-      if (centersResult['success']) {
-        _allCenters = centersResult['data'] ?? [];
-      }
-
-      // Load faculties
-      final facultiesResult = await _departmentRepository.getFaculties();
-      if (facultiesResult['success']) {
-        _allFaculties = facultiesResult['data'] ?? [];
-      }
-
-      // Reload subjects with hierarchy filtering
-      await _loadSubjects();
-      // Reload courses to filter by available departments
-      await _loadCourses();
-    } catch (e) {
-      // Fallback: load subjects without filtering
-      await _loadSubjects();
-      // Still try to load courses
-      await _loadCourses();
-    }
+    // The subjects are narrowed by the faculty read above, so they come after
+    // the profile (and unfiltered when it could not be read, as before).
+    if (mounted) await _loadSubjects();
   }
 
   @override
@@ -3464,14 +3439,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _onRefresh() async {
-    await _schedulesKey.currentState?.refresh();
-    await _loadUserData();
-    await _loadCourses();
-    await _loadSubjects();
-    await _loadLiveClasses();
-    await _loadNotes();
-    await _loadLibraries();
-    await _loadContinueWatching();
+    // Independent sections refresh together instead of one after the other.
+    // The profile comes before the subjects, which it narrows by faculty
+    // (`_loadUserData` reloads them itself once the profile is in).
+    await Future.wait<void>([
+      _schedulesKey.currentState?.refresh() ?? Future<void>.value(),
+      _loadUserData(),
+      _loadCourses(),
+      _loadLiveClasses(),
+      _loadNotes(),
+      _loadLibraries(),
+      _loadContinueWatching(),
+    ]);
   }
 
   Future<void> _loadContinueWatching() async {

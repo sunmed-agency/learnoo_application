@@ -38,9 +38,16 @@ class _MainScreenState extends State<MainScreen> {
     // Both endpoints need the student's token, so the attempt made at app
     // start — before sign-in — comes back 401; this is the first one that can
     // actually return the lecture screen-awake window.
-    FeatureService().fetchFeatures().whenComplete(() {
-      VideoSettingsService().refresh();
-    });
+    // A student who was already signed in got both at app start a moment ago;
+    // asking again here only repeated the same two requests.
+    final featureService = FeatureService();
+    if (featureService.needsRefresh(maxAge: const Duration(minutes: 1))) {
+      featureService.fetchFeatures().whenComplete(() {
+        VideoSettingsService().refresh();
+      });
+    } else {
+      VideoSettingsService().refreshIfStale();
+    }
     // Signed in now: baseline/sync the student's notifications, and open the
     // notifications screen if the app was launched from one in the tray.
     NotificationSyncService().resume();

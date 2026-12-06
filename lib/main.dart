@@ -30,16 +30,15 @@ import 'features/home/presentation/screens/notifications_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await EasyLocalization.ensureInitialized();
-
-  // Initialize Hive local database for offline storage
-  // This must be done before any repository operations
+  // The saved language and the local database do not depend on each other:
+  // both load at once. Hive must be up before any repository operation, and
+  // before the sync service that reads its queue.
   final hiveService = HiveService();
-  await hiveService.initialize();
-
-  // Initialize sync service for background synchronization
   final syncService = SyncService();
-  await syncService.initialize();
+  await Future.wait([
+    EasyLocalization.ensureInitialized(),
+    hiveService.initialize().then((_) => syncService.initialize()),
+  ]);
 
   // Register all sync processors for pending actions
   // This enables offline queue to sync comments, progress, posts, etc.
@@ -92,11 +91,9 @@ void main() async {
         .whenComplete(() => VideoSettingsService().refresh()),
   );
 
-  // How long a lecture holds the screen awake is a separate dashboard setting
-  // (`sleep_per_minute`), unrelated to screenshot blocking. The cached value is
-  // already loaded, so playback works from the first frame and offline; this
-  // picks up an edit made since the app was last open.
-  unawaited(VideoSettingsService().refresh());
+  // How long a lecture holds the screen awake (`sleep_per_minute`) is read
+  // right after the features above — once, not a second time from here. The
+  // cached value is already loaded, so playback works from the first frame.
 
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(

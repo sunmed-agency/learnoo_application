@@ -12,6 +12,7 @@ import 'package:learnoo/core/services/device_service.dart';
 import 'package:learnoo/core/services/push_service.dart';
 import 'package:learnoo/core/services/student_scope.dart';
 import 'package:learnoo/core/session/session_manager.dart';
+import 'package:learnoo/core/utils/in_flight.dart';
 
 /// Auth + account repository.
 ///
@@ -463,7 +464,23 @@ class AuthRepository {
   // Profile
   // ---------------------------------------------------------------------
 
+  /// Requests for the profile that are running now, by session token.
+  static final KeyedInFlight<String, Map<String, dynamic>> _profileRequests =
+      KeyedInFlight();
+
+  /// The signed-in student's profile (`GET /v1/auth/me`).
+  ///
+  /// Several parts of one screen ask for it at the same moment (a lesson: the
+  /// screen, its watermark and its audio watermark). While a request for the
+  /// same session is running the others wait for its answer instead of
+  /// sending the same request again. Nothing is cached between calls.
   Future<Map<String, dynamic>> getProfile() async {
+    final token = await getToken() ?? '';
+    final result = await _profileRequests.run(token, _fetchProfile);
+    return Map<String, dynamic>.from(result);
+  }
+
+  Future<Map<String, dynamic>> _fetchProfile() async {
     try {
       final payload = await _api.get(
         ApiConstants.me,

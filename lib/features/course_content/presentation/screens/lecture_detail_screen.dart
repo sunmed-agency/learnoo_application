@@ -1094,6 +1094,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// access lost): stop here, as the website does.
   void _onServerWatchDenied(String state, String? message) {
     if (!mounted) return;
+    // Take the player down as well. This used to only show a message: the
+    // lesson went on playing behind it up to the point where a view counts.
+    unawaited(_stopDeniedPlayback());
     final limitReached = state == 'view_limit_reached';
     final text = limitReached
         ? 'course.maximum_views_reached'.tr()
@@ -1112,6 +1115,19 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         duration: const Duration(seconds: 5),
       ),
     );
+  }
+
+  Future<void> _stopDeniedPlayback() async {
+    // A build still on its way must not bring a player back.
+    _playerBuilds.invalidate();
+    _pendingResumePosition = null;
+    await _releasePlayer();
+    if (!mounted) return;
+    setState(() {
+      _isVideoLoading = false;
+      _isBuffering = false;
+      _isPlaying = false;
+    });
   }
 
   void _initViewTracker() {
@@ -2212,6 +2228,13 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       if (!_isOfflineMode && _betterPlayerController != null) {
         final serverCounts = await (_serverWatchReady ?? Future.value(false));
         if (!mounted || _betterPlayerController == null) return;
+        // No view left: close the lesson before it plays, instead of letting
+        // the part before the point run and waiting for the server to refuse
+        // the first report.
+        if (serverCounts && _serverWatch!.viewsExhausted) {
+          _onServerWatchDenied('view_limit_reached', null);
+          return;
+        }
         // Before the session follows the player: its first report must not
         // save "second 0" over the place the student is about to resume from.
         if (serverCounts && resumeAt == null) {

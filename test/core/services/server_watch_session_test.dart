@@ -307,4 +307,35 @@ void main() {
     expect(RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id), isTrue);
     expect(id, isNot(ServerWatchSession.newSessionId()));
   });
+
+  test('a new opening with no view left must not play', () async {
+    final session = makeSession(
+      state: WatchApiResponse(
+        statusCode: 200,
+        data: _state(count: 3, limit: 3),
+      ),
+    );
+    expect(await session.load(), isTrue);
+    expect(session.viewsExhausted, isTrue);
+  });
+
+  test('views left, or no limit, keep the lesson open', () async {
+    final some = makeSession(
+      state: WatchApiResponse(
+        statusCode: 200,
+        data: _state(count: 2, limit: 3),
+      ),
+    );
+    await some.load();
+    expect(some.viewsExhausted, isFalse);
+
+    final unlimited = makeSession(
+      state: WatchApiResponse(
+        statusCode: 200,
+        data: _state(count: 9, limit: 0),
+      ),
+    );
+    await unlimited.load();
+    expect(unlimited.viewsExhausted, isFalse);
+  });
 }

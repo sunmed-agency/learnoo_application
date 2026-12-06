@@ -185,7 +185,8 @@ class _PointDialog extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         // Blocks taps on the player underneath while the choice is open.
-        const ModalBarrier(color: Colors.black54, dismissible: false),
+        // Dark enough for the card to stand out over a bright frame.
+        const ModalBarrier(color: Color(0xCC000000), dismissible: false),
         Center(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -199,6 +200,7 @@ class _PointDialog extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF59E0B), width: 2),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -206,9 +208,10 @@ class _PointDialog extends StatelessWidget {
                   children: [
                     Text(
                       'course.view_point_title'.tr(),
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
                         color: Color(0xFF0F172A),
                       ),
                     ),
@@ -216,18 +219,21 @@ class _PointDialog extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
+                        color: const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
                       ),
                       child: Text(
                         (session.isLastView
                                 ? 'course.view_point_warning_last'
                                 : 'course.view_point_warning')
                             .tr(),
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           height: 1.5,
-                          color: Color(0xFF92400E),
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF78350F),
                         ),
                       ),
                     ),
@@ -237,7 +243,12 @@ class _PointDialog extends StatelessWidget {
                       onPressed: session.continueAndCount,
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF2137D6),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       icon: const Icon(Icons.play_circle_outline, size: 18),
                       label: Text('course.view_point_continue'.tr()),
@@ -247,8 +258,16 @@ class _PointDialog extends StatelessWidget {
                       key: ViewMeterOverlay.startOverKey,
                       onPressed: session.startOver,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF334155),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        foregroundColor: const Color(0xFF0F172A),
+                        side: const BorderSide(
+                          color: Color(0xFF475569),
+                          width: 1.5,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        textStyle: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       icon: const Icon(Icons.replay, size: 18),
                       label: Text('course.view_point_start_over'.tr()),

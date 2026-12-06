@@ -133,6 +133,12 @@ class ServerWatchSession extends ChangeNotifier {
   /// Whether the next view to count is the student's last one.
   bool get isLastView => _limit > 0 && (_remaining ?? 0) <= 1;
 
+  /// Every view is used and this opening is not the one that used the last
+  /// of them: the lesson must not play at all. Without this a new opening
+  /// played everything before the point for free, again and again.
+  bool get viewsExhausted =>
+      _tracked && _limit > 0 && (_remaining ?? 1) <= 0 && !_sessionCounted;
+
   WatchPlayback? _playback;
   Timer? _sampler;
   Timer? _heartbeat;

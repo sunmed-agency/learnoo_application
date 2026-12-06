@@ -491,7 +491,8 @@
     "view_point_start_over": "ابدأ من الأول",
     "view_counted_title": "اتحسبت مشاهدة.",
     "view_counted_body": "خليك فاتح الدرس وكمّله للآخر عشان تستفيد بيها. لو قفلت، المرة الجاية هتتحسب مشاهدة جديدة.",
-    "watch_not_allowed": "مش متاح تتفرج على الدرس ده دلوقتي."
+    "watch_not_allowed": "مش متاح تتفرج على الدرس ده دلوقتي.",
+    "views_unlimited": "مشاهدات غير محدودة"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",

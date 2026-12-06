@@ -619,15 +619,20 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       FaIcon(
                         FontAwesomeIcons.eye,
                         size: 10,
-                        color: video.currentViews >= video.maxViews
+                        color: video.maxViews > 0 &&
+                                video.currentViews >= video.maxViews
                             ? const Color(0xFFFF4B4B)
                             : const Color(0xFF2DBC77),
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${video.currentViews}/${video.maxViews}',
+                        // No limit (0): "unlimited", never "n/0".
+                        video.maxViews > 0
+                            ? '${video.currentViews}/${video.maxViews}'
+                            : 'course.views_unlimited'.tr(),
                         style: TextStyle(
-                          color: video.currentViews >= video.maxViews
+                          color: video.maxViews > 0 &&
+                                  video.currentViews >= video.maxViews
                               ? const Color(0xFFFF4B4B)
                               : const Color(0xFF2DBC77),
                           fontSize: 11,

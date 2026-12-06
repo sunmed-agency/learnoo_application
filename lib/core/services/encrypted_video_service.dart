@@ -83,7 +83,8 @@ class DownloadedVideo {
     this.encryptionNonce = '',
     this.encryptionVersion = 0,
     this.currentViews = 0,
-    this.maxViews = 5,
+    // 0 = unlimited. A lesson without a limit used to be recorded as 5.
+    this.maxViews = 0,
     String? storedFileName,
   }) : storedFileName = (storedFileName == null || storedFileName.isEmpty)
             ? fileNameFromPath(encryptedFilePath)
@@ -154,7 +155,7 @@ class DownloadedVideo {
           ? json['encryptionVersion'] as int
           : ((json['encryptionNonce'] ?? '').toString().isEmpty ? 0 : 1),
       currentViews: json['currentViews'] ?? 0,
-      maxViews: json['maxViews'] ?? 5,
+      maxViews: json['maxViews'] is num ? (json['maxViews'] as num).toInt() : 0,
     );
   }
 
@@ -838,7 +839,7 @@ class EncryptedVideoService {
     required String duration,
     String thumbnailUrl = '',
     int currentViews = 0,
-    int maxViews = 5,
+    int maxViews = 0,
     Map<String, String>? headers,
   }) async {
     final videoId = '${courseId}_$chapterId';
@@ -1351,7 +1352,8 @@ class EncryptedVideoService {
   bool hasExhaustedViews(String videoId) {
     final video = _downloadedVideos[videoId];
     if (video == null) return true;
-    return video.currentViews >= video.maxViews;
+    // A limit of 0 means the lesson has none.
+    return video.maxViews > 0 && video.currentViews >= video.maxViews;
   }
 
   /// Delete video if views are exhausted

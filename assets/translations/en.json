@@ -491,7 +491,8 @@
     "view_point_start_over": "Start over",
     "view_counted_title": "A view was counted.",
     "view_counted_body": "Keep the lesson open and watch to the end to make the most of it. If you close it, next time counts a new view.",
-    "watch_not_allowed": "You cannot watch this lesson right now."
+    "watch_not_allowed": "You cannot watch this lesson right now.",
+    "views_unlimited": "Unlimited views"
   },
   "exams": {
     "title": "Quizzes & Exams",

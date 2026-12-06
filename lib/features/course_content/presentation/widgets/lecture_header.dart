@@ -24,6 +24,9 @@ class LectureHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // No limit (0) is "unlimited views", never "n / 0" in red.
+    final limited = maxViews > 0;
+    final usedUp = limited && currentViews >= maxViews;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -48,17 +51,19 @@ class LectureHeader extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: currentViews >= maxViews
+                color: usedUp
                     ? const Color(0xFFFFF0F0)
                     : const Color(0xFFE8F9F0),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                'course.views_used'.tr(
-                  args: [currentViews.toString(), maxViews.toString()],
-                ),
+                limited
+                    ? 'course.views_used'.tr(
+                        args: [currentViews.toString(), maxViews.toString()],
+                      )
+                    : 'course.views_unlimited'.tr(),
                 style: TextStyle(
-                  color: currentViews >= maxViews
+                  color: usedUp
                       ? const Color(0xFFFF4B4B)
                       : const Color(0xFF2DBC77),
                   fontSize: 12,

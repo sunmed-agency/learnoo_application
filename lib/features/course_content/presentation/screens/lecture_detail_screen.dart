@@ -960,7 +960,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   @override
   void initState() {
     super.initState();
-    _maxViews = widget.maxViews ?? 5;
+    // No limit from the caller means unlimited (0), as on the website. This
+    // used to fall back to 5 and lock lessons that have no limit at all.
+    _maxViews = normalizedMaxViews(widget.maxViews);
     WidgetsBinding.instance.addObserver(this);
     // The "still watching?" notice ran out and paused the lecture: bring the
     // controls up so the play button is right there.
@@ -1074,7 +1076,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         if (!mounted) return;
         setState(() {
           _currentViews = count;
-          if (limit > 0) _maxViews = limit;
+          // The server's limit as it is: 0 means the lesson has none.
+          _maxViews = normalizedMaxViews(limit);
         });
       },
       onDenied: _onServerWatchDenied,
@@ -1963,8 +1966,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         final data = result['data'] ?? {};
         final attributes = data['attributes'] ?? {};
 
-        final apiMaxViews =
-            int.tryParse(attributes['max_views']?.toString() ?? '') ?? 5;
+        // Missing or 0 means unlimited, never 5.
+        final apiMaxViews = normalizedMaxViews(attributes['max_views']);
         final apiCurrentViews =
             int.tryParse(attributes['current_user_views']?.toString() ?? '') ??
             0;
@@ -3983,15 +3986,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      'course.views_used'.tr(
-                        args: [_currentViews.toString(), _maxViews.toString()],
+                    if (_maxViews > 0)
+                      Text(
+                        'course.views_used'.tr(
+                          args: [_currentViews.toString(), _maxViews.toString()],
+                        ),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 14,
+                        ),
                       ),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.7),
-                        fontSize: 14,
-                      ),
-                    ),
                     const SizedBox(height: 16),
                     ElevatedButton.icon(
                       onPressed: _showActivationCodeDialog,
@@ -4080,15 +4084,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      'course.views_used'.tr(
-                        args: [_currentViews.toString(), _maxViews.toString()],
+                    if (_maxViews > 0)
+                      Text(
+                        'course.views_used'.tr(
+                          args: [_currentViews.toString(), _maxViews.toString()],
+                        ),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 14,
+                        ),
                       ),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.7),
-                        fontSize: 14,
-                      ),
-                    ),
                     const SizedBox(height: 16),
                     Text(
                       'course.max_views_reached'.tr(),

@@ -125,6 +125,18 @@ int? chapterMaxViews(dynamic chapter) {
   return coercePositiveInt(attrs['max_views']);
 }
 
+/// A view limit as the app keeps it: the limit itself, or `0` for unlimited.
+///
+/// The server sends no `max_views`, `null` or `0` for a lesson without a
+/// limit, and the website reads all three as unlimited. The app used to turn
+/// a missing value into 5 and lock the lesson by its own count.
+int normalizedMaxViews(dynamic value) => coercePositiveInt(value) ?? 0;
+
+/// Whether [currentViews] used up [maxViews]; never for an unlimited lesson
+/// ([maxViews] `<= 0`).
+bool viewLimitReached({required int currentViews, required int maxViews}) =>
+    maxViews > 0 && currentViews >= maxViews;
+
 /// True when the view allowance is used up and re-activation is needed.
 bool chapterViewsExhausted(dynamic chapter) {
   final max = chapterMaxViews(chapter);

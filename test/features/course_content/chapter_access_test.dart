@@ -207,6 +207,41 @@ void main() {
     expect(chapterFirstPdfPath(chapter()), isNull);
   });
 
+  group('a missing view limit is unlimited, never 5', () {
+    test('missing, null, 0 and junk all mean no limit', () {
+      for (final v in [null, 0, '0', '', 'abc', -3, 0.0]) {
+        expect(normalizedMaxViews(v), 0, reason: '$v');
+      }
+      expect(normalizedMaxViews(3), 3);
+      expect(normalizedMaxViews('7'), 7);
+    });
+
+    test('no limit never reads as used up, whatever the count', () {
+      expect(viewLimitReached(currentViews: 99, maxViews: 0), isFalse);
+      expect(viewLimitReached(currentViews: 5, maxViews: 5), isTrue);
+      expect(viewLimitReached(currentViews: 4, maxViews: 5), isFalse);
+    });
+
+    test('a chapter without max_views is not exhausted after many views', () {
+      expect(chapterMaxViews(chapter(currentViews: 12)), isNull);
+      expect(chapterViewsExhausted(chapter(currentViews: 12)), isFalse);
+      expect(
+        chapterViewsExhausted(chapter(currentViews: 12, maxViews: 0)),
+        isFalse,
+      );
+      final access = summarizeChapterAccess(
+        chapter(
+          isActivated: true,
+          video: 'https://api.learnoo.app/storage/v.mp4',
+          currentViews: 12,
+        ),
+        courseLocked: true,
+      );
+      expect(access.viewsExhausted, isFalse);
+      expect(access.videoOpen, isTrue);
+    });
+  });
+
   group('canOpenChapterPdfFlags', () {
     test('free attachment on a locked course opens', () {
       expect(

@@ -82,4 +82,16 @@ void main() {
 
     expect(restored.encryptionVersion, 2);
   });
+
+  test('a download recorded without a view limit is unlimited, not 5', () {
+    final video = DownloadedVideo.fromJson(baseJson({'currentViews': 9}));
+    expect(video.maxViews, 0);
+    expect(video.currentViews, 9);
+
+    final limited = DownloadedVideo.fromJson(
+      baseJson({'currentViews': 1, 'maxViews': 3}),
+    );
+    expect(limited.maxViews, 3);
+    expect(DownloadedVideo.fromJson(limited.toJson()).maxViews, 3);
+  });
 }

@@ -231,7 +231,11 @@
     "no_subjects_available": "لا توجد مواد متاحة",
     "no_summaries_available": "لا توجد ملخصات متاحة",
     "no_library_materials": "لا توجد مواد متاحة في المكتبة",
-    "profile_not_complete": "الملف الشخصي غير مكتمل"
+    "profile_not_complete": "الملف الشخصي غير مكتمل",
+    "continue_activation_required": "تحتاج هذه المحاضرة إلى التفعيل.",
+    "continue_view_limit_reached": "لقد وصلت إلى الحد الأقصى لمشاهدات هذه المحاضرة.",
+    "continue_activate_lesson": "تفعيل الدرس",
+    "continue_not_available": "هذا الدرس غير متاح بعد."
   },
   "course": {
     "course": "دورة",

@@ -44,6 +44,9 @@ import '../../../notes/presentation/screens/summaries_list_screen.dart';
 import '../../../notes/presentation/screens/summary_detail_screen.dart';
 import '../../../profile/presentation/screens/my_profile_screen.dart';
 import '../../data/department_repository.dart';
+import '../../domain/continue_watching_access.dart';
+import '../widgets/continue_watching_footer.dart';
+import '../../../course_content/services/attachment_permission_service.dart';
 import '../../../search/data/search_repository.dart';
 import 'package:learnoo/features/category_tree/presentation/screens/category_tree_screen.dart';
 
@@ -1609,7 +1612,28 @@ class _HomeScreenState extends State<HomeScreen> {
       thumbnail: thumbnail,
       progress: progress,
       timeDisplay: timeDisplay,
+      // Continue, activate or a plain message, from the server's
+      // `watch_access_state` — like the website's card.
+      access: ContinueWatchingAccess.of(chapterData),
       onContinue: () => _navigateToLectureDetail(progressItem),
+      onActivate: () => _activateContinueWatchingLesson(chapterData),
+    );
+  }
+
+  /// Opens the lesson activation-code dialog for a closed lesson (needs
+  /// activation, or its views are used up) and reads the list again once the
+  /// code is accepted — the website reloads the page at this point.
+  void _activateContinueWatchingLesson(dynamic chapterData) {
+    final access = ContinueWatchingAccess.of(chapterData);
+    final chapterId = access.chapterId;
+    if (chapterId == null) return;
+    AttachmentPermissionService().showLockedAttachmentDialog(
+      context: context,
+      chapterId: chapterId,
+      courseId: coerceId(chapterAttributes(chapterData)['course_id']),
+      onRefresh: () {
+        if (mounted) _loadContinueWatching();
+      },
     );
   }
 
@@ -1693,7 +1717,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required String thumbnail,
     required double progress,
     required String timeDisplay,
+    required ContinueWatchingAccess access,
     required VoidCallback onContinue,
+    required VoidCallback onActivate,
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1806,28 +1832,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: onContinue,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2137D6),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              elevation: 0,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'common.continue'.tr(),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(width: 8),
-                const FaIcon(FontAwesomeIcons.play, size: 14),
-              ],
-            ),
+          ContinueWatchingFooter(
+            access: access,
+            onContinue: onContinue,
+            onActivate: onActivate,
           ),
         ],
       ),

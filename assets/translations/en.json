@@ -231,7 +231,11 @@
     "no_subjects_available": "No subjects available",
     "no_summaries_available": "No summaries available",
     "no_library_materials": "No library materials available",
-    "profile_not_complete": "Profile not complete"
+    "profile_not_complete": "Profile not complete",
+    "continue_activation_required": "Activation is required for this lesson.",
+    "continue_view_limit_reached": "You have reached this lesson's view limit.",
+    "continue_activate_lesson": "Activate lesson",
+    "continue_not_available": "This lesson is not available yet."
   },
   "course": {
     "course": "Course",

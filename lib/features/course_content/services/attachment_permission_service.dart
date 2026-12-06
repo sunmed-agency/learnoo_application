@@ -71,7 +71,22 @@ class AttachmentPermissionService {
     required int chapterId,
     required String? courseId,
     required VoidCallback onRefresh,
+    LockedDialogReason reason = LockedDialogReason.attachment,
   }) async {
+    final (titleKey, hintKey) = switch (reason) {
+      LockedDialogReason.viewsUsedUp => (
+          'course.views_used_up_title',
+          'course.views_used_up_activate_hint',
+        ),
+      LockedDialogReason.lessonLocked => (
+          'course.lesson_locked_title',
+          'course.lesson_locked_activate_hint',
+        ),
+      LockedDialogReason.attachment => (
+          'course.attachment_locked',
+          'course.unlock_to_access_attachment',
+        ),
+    };
     final codeController = TextEditingController();
     bool isVerifying = false;
     String selectedType = 'chapter'; // 'chapter' or 'course'
@@ -110,7 +125,7 @@ class AttachmentPermissionService {
               ),
               const SizedBox(height: 16),
               Text(
-                'course.attachment_locked'.tr(),
+                titleKey.tr(),
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -123,7 +138,7 @@ class AttachmentPermissionService {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'course.unlock_to_access_attachment'.tr(),
+                hintKey.tr(),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 14,
@@ -333,3 +348,7 @@ class AttachmentPermissionService {
     );
   }
 }
+
+/// Why the activation-code dialog is shown; picks its title and hint so a
+/// lesson whose views are used up does not read as a locked attachment.
+enum LockedDialogReason { attachment, viewsUsedUp, lessonLocked }

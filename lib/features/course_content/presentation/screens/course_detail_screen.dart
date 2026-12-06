@@ -895,6 +895,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
                     chapterId: chapterId,
                     courseId: widget.courseId,
                     onRefresh: _loadLectures,
+                    reason: LockedDialogReason.viewsUsedUp,
                   );
                 },
                 style: ElevatedButton.styleFrom(

@@ -1647,6 +1647,9 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       chapterId: chapterId,
       courseId: coerceId(chapterAttributes(chapterData)['course_id']),
+      reason: access.messageKey == ContinueWatchingAccess.viewLimitReachedKey
+          ? LockedDialogReason.viewsUsedUp
+          : LockedDialogReason.lessonLocked,
       onRefresh: () {
         if (mounted) _loadContinueWatching();
       },

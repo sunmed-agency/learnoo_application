@@ -500,9 +500,12 @@ class VideoControllerHandler {
         bufferForPlaybackMs: 800,
         bufferForPlaybackAfterRebufferMs: 2000,
       ),
-      // Re-opening a chapter should not re-download what was already fetched.
-      // The key is the chapter's own URL so segments are reused across
-      // sessions, matching the browser's HTTP cache on the web.
+      // Never for HLS: this cache keys by the full link and never asks the
+      // server again, so a reopened lesson replayed an old playlist and key —
+      // segment links that had expired (403) or, after the lesson was pointed
+      // at another video, segments under another key — and the player failed
+      // around the end of what was cached ("restarts at 15s" / "closes").
+      // Segment links change with every playlist anyway, so HLS lost nothing.
       //
       // Android only: on iOS the plugin routes a cached HLS stream through a
       // local reverse proxy that drops the Authorization header (so the
@@ -510,7 +513,7 @@ class VideoControllerHandler {
       // and a cached MP4 goes through a resource loader that fetches
       // sequentially. AVPlayer's own HTTP stack starts faster on both.
       cacheConfiguration: BetterPlayerCacheConfiguration(
-        useCache: !Platform.isIOS,
+        useCache: !Platform.isIOS && !isHls,
         maxCacheSize: 300 * 1024 * 1024,
         maxCacheFileSize: 50 * 1024 * 1024,
         preCacheSize: 5 * 1024 * 1024,
@@ -778,6 +781,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// that keeps dying, so the count starts again.
   static const Duration _playbackRecoveryWindow = Duration(minutes: 2);
   DateTime? _lastPlaybackRecoveryAt;
+
+  /// Where the last rebuild resumed, until playback passes it.
+  Duration? _recoveryResumeTarget;
 
   /// Only the newest request to build the player goes through; see
   /// [_initializeVideoPlayer].
@@ -2223,6 +2229,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     _videoHandler.onPositionChanged = (position, duration) {
       if (!mounted) return;
+      final target = _recoveryResumeTarget;
+      if (target != null && position >= target) _recoveryResumeTarget = null;
       final newTime = _formatDuration(position);
       final newProgress = duration.inSeconds > 0
           ? position.inSeconds / duration.inSeconds
@@ -2289,13 +2297,18 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         _retryCount = 0;
         _totalTime = _formatDuration(_videoHandler.totalDuration);
       });
-      if (pendingResume == null) _playbackRecoveries = 0;
+      // The recovery count is not reset here: a rebuild that fails again at
+      // once must count, or a broken source rebuilt forever from zero. It
+      // resets after [_playbackRecoveryWindow] or when the student retries.
 
       // The packaged controls are off, so their visibility events no longer
       // fire; the chrome is shown on load and hidden by [_startHideControlsTimer].
       _revealControls();
 
       if (resumeAt != null) {
+        // Until the player reports a position past it, a failure right after
+        // this rebuild resumes here again (the new player reports 0 first).
+        _recoveryResumeTarget = resumeAt;
         // The player can be replaced during either step; the one that
         // replaced it does its own seek.
         await controller.seekTo(resumeAt);
@@ -2479,7 +2492,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// position reached instead, a bounded number of times.
   Future<void> _recoverPlaybackError() async {
     if (!mounted) return;
-    final resumeAt = _videoHandler.currentPosition;
+    // A rebuilt player reports 0 before its resume seek lands; taking that as
+    // the position sent the next rebuild back to the start of the lesson.
+    final reached = _videoHandler.currentPosition;
+    final target = _recoveryResumeTarget;
+    final resumeAt = target != null && target > reached ? target : reached;
     // Called from the player's own event listener: let it finish before the
     // controller underneath it is torn down.
     await Future<void>.delayed(Duration.zero);

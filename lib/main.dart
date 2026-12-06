@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
@@ -31,6 +33,7 @@ import 'features/home/presentation/screens/notifications_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(_clearStaleVideoCache());
   // The saved language and the local database do not depend on each other:
   // both load at once. Hive must be up before any repository operation, and
   // before the sync service that reads its queue.
@@ -322,4 +325,17 @@ Future<Map<String, dynamic>> featureInitialization() async {
     'service': featureService,
     'theme': themeService,
   };
+}
+
+/// Deletes the player's disk cache on Android before any player exists. Older
+/// builds cached HLS playlists and keys there, and a stale playlist made lessons
+/// restart or close; HLS is no longer cached, and this also removes the keys.
+Future<void> _clearStaleVideoCache() async {
+  if (!Platform.isAndroid) return;
+  try {
+    final dir = Directory('${(await getTemporaryDirectory()).path}/betterPlayerCache');
+    if (await dir.exists()) await dir.delete(recursive: true);
+  } catch (_) {
+    // Best effort: a cache that cannot be removed only costs space.
+  }
 }

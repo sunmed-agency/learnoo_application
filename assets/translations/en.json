@@ -1455,6 +1455,8 @@
     "initializing": "Initializing security...",
     "scanning": "Scanning for threats...",
     "screen_recording": "Screen recording detected",
+    "capture_blocked_title": "Video paused",
+    "capture_blocked_message": "Stop screen recording or screen mirroring, then press play to continue.",
     "rooted_device": "Rooted/Jailbroken device detected",
     "split_screen": "Split-screen mode not allowed",
     "suspicious_apps": "Suspicious apps (Zoom/Meet/Recorders) detected",

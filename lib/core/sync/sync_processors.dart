@@ -67,6 +67,14 @@ class SyncProcessors {
         body: jsonEncode(action.payload),
       );
 
+      // 422/404: the lesson was removed since this was queued. Sending it
+      // again can never work, so it is dropped instead of being retried.
+      if (response.statusCode == 422 || response.statusCode == 404) {
+        debugPrint(
+          '[SyncProcessors] Dropping progress the server refused (${response.statusCode})',
+        );
+        return true;
+      }
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
       throw Exception('Failed to update progress: $e');

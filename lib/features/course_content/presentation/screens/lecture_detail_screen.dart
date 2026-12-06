@@ -47,6 +47,9 @@ import '../../services/attachment_permission_service.dart';
 import '../../../auth/data/auth_repository.dart';
 import '../widgets/learnoo_video_controls.dart';
 import '../widgets/still_watching_prompt.dart';
+import '../widgets/capture_blocked_notice.dart';
+import '../../domain/resume_position.dart';
+import '../../../../core/services/screen_protection_service.dart';
 import '../widgets/lecture_header.dart';
 import '../widgets/attachments_list.dart';
 import '../widgets/quizzes_list.dart';
@@ -773,6 +776,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// [_initializeVideoPlayer].
   final LatestCallGuard _playerBuilds = LatestCallGuard();
 
+  /// The server's "where the student stopped" is used once per opening.
+  bool _serverResumeApplied = false;
+
   String _duration = '00:00';
   List<dynamic> _attachments = [];
   List<dynamic> _quizzes = [];
@@ -1338,6 +1344,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         (totalDuration > 0 && currentPosition >= totalDuration - 5);
 
     if (widget.lectureId.isEmpty || totalDuration <= 0) return;
+    // A player that has only just started (or was just rebuilt) is still at
+    // the first seconds; saving that wiped the place to resume from.
+    if (currentPosition < minSavedProgressSeconds && !isCompleted) return;
 
     // Saved per chapter, the shape `POST /v1/user-progress` accepts and the
     // website's "continue watching" reads: where the student stopped. (It used
@@ -2203,6 +2212,14 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       if (!_isOfflineMode && _betterPlayerController != null) {
         final serverCounts = await (_serverWatchReady ?? Future.value(false));
         if (!mounted || _betterPlayerController == null) return;
+        // Before the session follows the player: its first report must not
+        // save "second 0" over the place the student is about to resume from.
+        if (serverCounts && resumeAt == null) {
+          await _resumeWhereStudentStopped(controller);
+          if (!mounted || !identical(_betterPlayerController, controller)) {
+            return;
+          }
+        }
         if (serverCounts) {
           // The server counts the view; the on-device tracker must not also
           // send the older one-shot view.
@@ -2230,6 +2247,30 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       // is not a reason to move to the next source.
       if (!_playerBuilds.isCurrent(build)) return;
       _onVideoErrorWithMessage(e.toString());
+    }
+  }
+
+  /// Opening a lesson from the course list always started at zero: only the
+  /// home screen's "continue watching" card passed a position. The server
+  /// keeps where the student stopped (also after the app was closed), so the
+  /// lesson now carries on from there, as the website does.
+  Future<void> _resumeWhereStudentStopped(
+    BetterPlayerController controller,
+  ) async {
+    if (_serverResumeApplied) return;
+    _serverResumeApplied = true;
+    final target = resumePositionFor(
+      savedSeconds: _serverWatch?.resumeSeconds ?? 0,
+      durationSeconds: _videoHandler.totalDuration.inSeconds,
+      currentSeconds:
+          controller.videoPlayerController?.value.position.inSeconds ?? 0,
+    );
+    if (target == null) return;
+    debugPrint('[LectureDetail] Resuming at ${target.inSeconds}s (server)');
+    try {
+      await controller.seekTo(target);
+    } catch (e) {
+      debugPrint('[LectureDetail] Resume seek failed: $e');
     }
   }
 
@@ -3726,6 +3767,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                         secondsLeft: _videoHandler.stillWatchingPrompt,
                         total: _videoHandler.stillWatchingPromptDuration,
                         onStillWatching: _videoHandler.stillWatching,
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: CaptureBlockedNotice(
+                        active: ScreenProtectionService().mediaCaptureActive,
                       ),
                     ),
                     if (_serverWatch != null && !_isInFullScreen)
@@ -5452,6 +5498,11 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
                 secondsLeft: widget.stillWatchingPrompt,
                 total: widget.stillWatchingPromptDuration,
                 onStillWatching: widget.onStillWatching,
+              ),
+            ),
+            Positioned.fill(
+              child: CaptureBlockedNotice(
+                active: ScreenProtectionService().mediaCaptureActive,
               ),
             ),
             if (widget.watchSession != null)

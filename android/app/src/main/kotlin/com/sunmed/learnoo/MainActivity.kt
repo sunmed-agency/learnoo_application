@@ -71,7 +71,6 @@ class MainActivity : FlutterActivity() {
 
     private lateinit var methodChannel: MethodChannel
     private var eventSink: EventChannel.EventSink? = null
-    private var closingForScreenRecording = false
     private lateinit var displayManager: DisplayManager
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -145,11 +144,6 @@ class MainActivity : FlutterActivity() {
             }
             "detectSuspiciousApps" -> {
                 result.success(detectSuspiciousApps())
-            }
-            "closeForScreenRecording" -> {
-                // Dart also receives recorder events from the capture plugin.
-                result.success(null)
-                closeForScreenRecording()
             }
             "isScreenRecording" -> {
                 result.success(isScreenRecordingActive())
@@ -363,33 +357,12 @@ class MainActivity : FlutterActivity() {
 
     private fun checkScreenRecording() {
         if (isScreenRecordingActive()) {
+            // Dart pauses and mutes the lecture and tells the student why; the
+            // picture is already black (FLAG_SECURE). The app used to close
+            // itself here, with no message, also for a TV or a second screen.
             eventSink?.success(mapOf("event" to "recording_started"))
-            closeForScreenRecording()
         } else {
             eventSink?.success(mapOf("event" to "recording_stopped"))
-        }
-    }
-
-    /** Close this application's tasks and its own process, including media playback. */
-    private fun closeForScreenRecording() {
-        if (screenCaptureAllowed || !isGlobalProtectionEnabled || closingForScreenRecording) return
-        closingForScreenRecording = true
-        // Queue so method-channel responses/events can complete before shutdown.
-        Handler(Looper.getMainLooper()).post {
-            try {
-                val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                for (task in activityManager.appTasks) {
-                    try {
-                        task.finishAndRemoveTask()
-                    } catch (_: RuntimeException) {
-                        // Continue removing other tasks; process shutdown is still required.
-                    }
-                }
-                finishAndRemoveTask()
-            } finally {
-                // Only our process; do not terminate recorder apps or other processes.
-                Process.killProcess(Process.myPid())
-            }
         }
     }
 

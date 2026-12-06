@@ -751,7 +751,9 @@
     "gallery": "Gallery",
     "remove_photo": "Remove Photo",
     "academic_required": "Please select your university, center and faculty",
-    "error_picking_image": "Error picking image: {}"
+    "error_picking_image": "Error picking image: {}",
+    "device_transfers_remaining": "Device changes remaining: {} of {}",
+    "device_transfers_support": "To change devices after using both changes, contact administration or support."
   },
   "press_back_again_to_exit": "Press back again to exit",
   "file_size": "File Size",

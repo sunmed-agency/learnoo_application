@@ -8,6 +8,8 @@ import 'package:learnoo/core/widgets/header_back_button.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:learnoo/features/support/presentation/screens/support_screen.dart';
 import 'package:learnoo/features/home/presentation/screens/main_screen.dart';
+import '../../domain/device_transfers.dart';
+import '../widgets/device_transfers_note.dart';
 import 'edit_profile_screen.dart';
 import 'downloads_screen.dart';
 import 'settings_screen.dart';
@@ -78,6 +80,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final String approvedDevice = deviceAccess is Map
         ? (deviceAccess['device']?.toString().trim() ?? '')
         : '';
+    // "Device changes remaining: X of Y", as on the website profile; absent
+    // when the server sends no numbers.
+    final deviceTransfers = DeviceTransferAllowance.fromAttributes(attributes);
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF13151B) : const Color(0xFFFAFBFF),
@@ -94,7 +99,13 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 child: Column(
                   children: [
                     const SizedBox(height: 24),
-                    _buildAccountInfoCard(phone, email, approvedDevice, isDark),
+                    _buildAccountInfoCard(
+                      phone,
+                      email,
+                      approvedDevice,
+                      deviceTransfers,
+                      isDark,
+                    ),
                     const SizedBox(height: 16),
                     _buildQRCodeCard(fullName, phone, email, isDark),
                     const SizedBox(height: 16),
@@ -264,7 +275,12 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
   }
 
   Widget _buildAccountInfoCard(
-      String phone, String email, String approvedDevice, bool isDark) {
+    String phone,
+    String email,
+    String approvedDevice,
+    DeviceTransferAllowance? deviceTransfers,
+    bool isDark,
+  ) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -335,6 +351,10 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               Colors.amber,
               isDark,
             ),
+          ],
+          if (deviceTransfers != null) ...[
+            const SizedBox(height: 12),
+            DeviceTransfersNote(allowance: deviceTransfers, isDark: isDark),
           ],
         ],
       ),

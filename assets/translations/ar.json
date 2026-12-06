@@ -751,7 +751,9 @@
     "gallery": "معرض الصور",
     "remove_photo": "حذف الصورة",
     "academic_required": "من فضلك اختر الجامعة والسنتر والكلية",
-    "error_picking_image": "خطأ في اختيار الصورة: {}"
+    "error_picking_image": "خطأ في اختيار الصورة: {}",
+    "device_transfers_remaining": "مرات تغيير الجهاز المتبقية: {} من {}",
+    "device_transfers_support": "لتغيير الجهاز بعد استهلاك المرتين، يرجى التواصل مع الإدارة أو الدعم الفني."
   },
   "press_back_again_to_exit": "اضغط مرة أخرى للخروج",
   "file_size": "حجم الملف",

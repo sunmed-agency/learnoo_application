@@ -8,6 +8,15 @@ import 'offline_queue_service.dart';
 /// Returns true if successful, false or throws if failed
 typedef ActionProcessor = Future<bool> Function(PendingAction action);
 
+/// Thrown instead of sending an action whose account is not the one signed
+/// in: an action only ever travels with the token of whoever created it.
+class QueuedForAnotherAccount implements Exception {
+  const QueuedForAnotherAccount();
+
+  @override
+  String toString() => 'Queued by another account; left in the queue';
+}
+
 /// Service to handle background synchronization
 /// Monitors connectivity and syncs pending actions when online
 class SyncService extends ChangeNotifier {
@@ -114,6 +123,13 @@ class SyncService extends ChangeNotifier {
         continue;
       }
 
+      // The account signed out (or another signed in) since the list was
+      // read: its actions wait for it, untouched.
+      if (!_queue.belongsToCurrentAccount(action)) {
+        skipped++;
+        continue;
+      }
+
       try {
         final success = await processor(action);
 
@@ -124,6 +140,9 @@ class SyncService extends ChangeNotifier {
           await _queue.markFailed(action.id, 'Processing returned false');
           failed++;
         }
+      } on QueuedForAnotherAccount {
+        // Not sent and not a failed attempt: it stays for its own account.
+        skipped++;
       } catch (e) {
         await _queue.markFailed(action.id, e.toString());
         failed++;

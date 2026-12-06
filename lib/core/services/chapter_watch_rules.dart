@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../session/current_student.dart';
 import 'server_watch_session.dart';
 
 /// What the server last said about counting a lesson's views.
@@ -90,17 +91,66 @@ class ChapterWatchRules {
 ///
 /// Nothing here depends on the clock: the count and the limit do not expire,
 /// so changing the device's date cannot bring views back.
+///
+/// The rules are the signed-in student's own: each account has its own
+/// record per lesson, and nothing is read or kept while nobody is signed in.
 class ChapterWatchRulesStore {
-  static const String _prefix = 'chapter_watch_rules_';
+  /// The signed-in student's rules.
+  ChapterWatchRulesStore() : _pinned = false, _pinnedOwner = null;
+
+  /// The rules of the account [ownerId] (`null`: data with no owner yet),
+  /// whoever is signed in by the time an answer arrives — a queued view's
+  /// answer belongs to the student who watched.
+  ChapterWatchRulesStore.forOwner(String? ownerId)
+    : _pinned = true,
+      _pinnedOwner = ownerId ?? CurrentStudent.unowned;
+
+  final bool _pinned;
+  final String? _pinnedOwner;
+
+  /// Records written before rules had an owner.
+  static const String _legacyPrefix = 'chapter_watch_rules_';
+  static const String _ownedPrefix = 'student_watch_rules_';
   static const String _percentKey = 'chapter_watch_percent';
 
   /// The owner's default share of a video where a view counts, used only
   /// until the server's own value has been seen once.
   static const int defaultPercent = 50;
 
-  Future<ChapterWatchRules?> read(String chapterId) async {
+  static String _prefixFor(String owner) => owner.isEmpty
+      ? _legacyPrefix
+      : '$_ownedPrefix${Uri.encodeComponent(owner)}/';
+
+  /// The key prefix of the records in use; `null` when nobody is signed in.
+  String? get _prefix {
+    final owner = _pinned ? _pinnedOwner : CurrentStudent().ownerKey;
+    return owner == null ? null : _prefixFor(owner);
+  }
+
+  /// Gives the records that have no owner to the account [id]. A record the
+  /// account already has is kept.
+  static Future<void> adoptUnowned(String id) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('$_prefix$chapterId');
+    final target = _prefixFor(id);
+    final legacy = prefs
+        .getKeys()
+        .where((key) => key.startsWith(_legacyPrefix))
+        .toList();
+    for (final key in legacy) {
+      final value = prefs.getString(key);
+      final owned = '$target${key.substring(_legacyPrefix.length)}';
+      if (value != null && !prefs.containsKey(owned)) {
+        await prefs.setString(owned, value);
+      }
+      await prefs.remove(key);
+    }
+  }
+
+  Future<ChapterWatchRules?> read(String chapterId) async {
+    final prefix = _prefix;
+    if (prefix == null) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$prefix$chapterId');
     if (raw == null) return null;
     try {
       return ChapterWatchRules.fromJson(jsonDecode(raw));
@@ -120,6 +170,8 @@ class ChapterWatchRulesStore {
     int? thresholdSeconds,
     String? courseId,
   }) async {
+    final prefix = _prefix;
+    if (prefix == null) return null;
     final prefs = await SharedPreferences.getInstance();
     final before = await read(chapterId);
     if (before == null && limit == null) return null;
@@ -134,7 +186,7 @@ class ChapterWatchRulesStore {
           : null,
       courseId: courseId == null || courseId.isEmpty ? null : courseId,
     );
-    await prefs.setString('$_prefix$chapterId', jsonEncode(next.toJson()));
+    await prefs.setString('$prefix$chapterId', jsonEncode(next.toJson()));
     return next;
   }
 
@@ -153,9 +205,12 @@ class ChapterWatchRulesStore {
 
   /// A course activation code reset the views of every lesson in it.
   Future<void> resetCountsForCourse(String courseId) async {
+    final prefix = _prefix;
+    if (prefix == null) return;
     final prefs = await SharedPreferences.getInstance();
-    for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
-      final chapterId = key.substring(_prefix.length);
+    final keys = prefs.getKeys().where((k) => k.startsWith(prefix)).toList();
+    for (final key in keys) {
+      final chapterId = key.substring(prefix.length);
       final known = await read(chapterId);
       if (known != null && known.courseId == courseId && known.count != 0) {
         await remember(chapterId, count: 0);

@@ -4,15 +4,27 @@ import 'package:http/http.dart' as http;
 import '../local/models/pending_action.dart';
 import '../network/api_constants.dart';
 import '../services/chapter_watch_rules.dart';
+import '../session/current_student.dart';
 import '../session/session_manager.dart';
 import 'sync_service.dart';
 
 /// Collection of action processors for the sync service
 /// Each processor handles a specific action type
 class SyncProcessors {
-  /// Get auth token
-  static Future<String?> _getToken() async {
-    return await SessionManager().currentToken();
+  /// The token [action] may be sent with: the verified token of the account
+  /// that created it, and only while that account is the one signed in.
+  ///
+  /// Checked before and after the token is read, so a sign-out or another
+  /// account's sign-in in between can never pair this action with a token
+  /// that is not its owner's. Throws [QueuedForAnotherAccount] otherwise;
+  /// the action then stays queued for its own account.
+  @visibleForTesting
+  static Future<String?> tokenFor(PendingAction action) async {
+    final account = CurrentStudent();
+    if (!account.owns(action.ownerId)) throw const QueuedForAnotherAccount();
+    final token = await SessionManager().getActiveToken();
+    if (!account.owns(action.ownerId)) throw const QueuedForAnotherAccount();
+    return token;
   }
 
   /// Register all processors with the sync service
@@ -28,7 +40,7 @@ class SyncProcessors {
 
   /// Process a pending comment action
   static Future<bool> _processComment(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.discussion}');
@@ -52,7 +64,7 @@ class SyncProcessors {
 
   /// Process a pending progress update action
   static Future<bool> _processProgress(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.userProgress}');
@@ -84,7 +96,7 @@ class SyncProcessors {
 
   /// Process a pending post creation action
   static Future<bool> _processPost(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.posts}');
@@ -108,7 +120,7 @@ class SyncProcessors {
 
   /// Process a pending reaction action
   static Future<bool> _processReaction(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final postId = action.payload['post_id'];
@@ -139,7 +151,7 @@ class SyncProcessors {
 
   /// Process a pending post deletion action
   static Future<bool> _processDeletePost(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final postId = action.payload['post_id'];
@@ -165,7 +177,7 @@ class SyncProcessors {
 
   /// Process a pending post update action
   static Future<bool> _processUpdatePost(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final postId = action.payload['post_id'];
@@ -203,7 +215,7 @@ class SyncProcessors {
   /// counted against the student on this device.
   @visibleForTesting
   static Future<bool> processChapterView(PendingAction action) async {
-    final token = await _getToken();
+    final token = await tokenFor(action);
     if (token == null) return false;
 
     final chapterId = action.payload['chapter_id'];
@@ -226,7 +238,7 @@ class SyncProcessors {
       debugPrint('[SyncProcessors] Sent chapter view sync for chapter $chapterId -> status: ${response.statusCode}');
       final done = isFinalViewResponse(response.statusCode);
       if (done) {
-        await _rememberServerCount('$chapterId', response);
+        await _rememberServerCount('$chapterId', response, action.ownerId);
       }
       return done;
     } catch (e) {
@@ -241,9 +253,12 @@ class SyncProcessors {
   static Future<void> _rememberServerCount(
     String chapterId,
     http.Response response,
+    String? ownerId,
   ) async {
     try {
-      final store = ChapterWatchRulesStore();
+      // The count is the account's that watched, even if it signed out
+      // while the answer was on its way.
+      final store = ChapterWatchRulesStore.forOwner(ownerId);
       Object? body;
       try {
         body = jsonDecode(response.body);

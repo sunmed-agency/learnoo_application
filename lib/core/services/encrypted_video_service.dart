@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cryptography/cryptography.dart' hide Hmac;
+import '../session/current_student.dart';
 import 'notification_service.dart';
 import 'offline_video_cipher.dart';
 
@@ -67,6 +68,11 @@ class DownloadedVideo {
   final int currentViews;
   final int maxViews;
 
+  /// The account that downloaded the lesson (the server's user id); empty
+  /// for a download recorded before downloads had an owner. Only that
+  /// account sees, plays or deletes it.
+  final String ownerId;
+
   DownloadedVideo({
     required this.id,
     required this.chapterId,
@@ -85,6 +91,7 @@ class DownloadedVideo {
     this.currentViews = 0,
     // 0 = unlimited. A lesson without a limit used to be recorded as 5.
     this.maxViews = 0,
+    this.ownerId = '',
     String? storedFileName,
   }) : storedFileName = (storedFileName == null || storedFileName.isEmpty)
             ? fileNameFromPath(encryptedFilePath)
@@ -128,6 +135,7 @@ class DownloadedVideo {
       'encryptionVersion': encryptionVersion,
       'currentViews': currentViews,
       'maxViews': maxViews,
+      if (ownerId.isNotEmpty) 'ownerId': ownerId,
     };
   }
 
@@ -156,6 +164,7 @@ class DownloadedVideo {
           : ((json['encryptionNonce'] ?? '').toString().isEmpty ? 0 : 1),
       currentViews: json['currentViews'] ?? 0,
       maxViews: json['maxViews'] is num ? (json['maxViews'] as num).toInt() : 0,
+      ownerId: (json['ownerId'] ?? '').toString(),
     );
   }
 
@@ -224,13 +233,136 @@ class EncryptedDownloadProgress {
 class EncryptedVideoService {
   static final EncryptedVideoService _instance = EncryptedVideoService._internal();
   factory EncryptedVideoService() => _instance;
-  EncryptedVideoService._internal();
+  EncryptedVideoService._internal() {
+    // Another account signed in (or this one out): its own list is read.
+    CurrentStudent().changes.addListener(loadDownloadedVideos);
+  }
 
   final Dio _dio = Dio();
   final Map<String, CancelToken> _cancelTokens = {};
   final Map<String, ValueNotifier<EncryptedDownloadProgress>> _progressNotifiers = {};
-  final Map<String, DownloadedVideo> _downloadedVideos = {};
   final NotificationService _notificationService = NotificationService();
+
+  // ---------------------------------------------------------------------------
+  // Whose downloads these are
+  // ---------------------------------------------------------------------------
+
+  final Map<String, DownloadedVideo> _videos = {};
+
+  /// The account [_videos] was filled for.
+  String? _videosOwner;
+
+  /// Whether that account's stored records have been read into [_videos].
+  bool _videosLoaded = false;
+
+  /// The signed-in account's downloads, by video id.
+  ///
+  /// Every read and write of the list goes through here, so a download is
+  /// only ever seen, played or deleted by the account that made it: the
+  /// moment the account changes the list is emptied (and read again for the
+  /// new one), and with nobody signed in it stays empty.
+  Map<String, DownloadedVideo> get _downloadedVideos {
+    final owner = CurrentStudent().ownerKey;
+    if (owner != _videosOwner || owner == null) {
+      _videos.clear();
+      _videosOwner = owner;
+      _videosLoaded = false;
+    }
+    return _videos;
+  }
+
+  static List<Map<String, dynamic>> _storedRecords(SharedPreferences prefs) {
+    final jsonString = prefs.getString(_storageKey);
+    if (jsonString == null) return [];
+    final decoded = json.decode(jsonString);
+    if (decoded is! List) return [];
+    return [
+      for (final item in decoded)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  static String _ownerOf(Map<String, dynamic> record) =>
+      (record['ownerId'] ?? '').toString();
+
+  /// The stored downloads of the account [owner] (empty: no owner yet).
+  static Future<List<DownloadedVideo>> _readRecords(String owner) async {
+    final prefs = await SharedPreferences.getInstance();
+    return [
+      for (final record in _storedRecords(prefs))
+        if (_ownerOf(record) == owner) DownloadedVideo.fromJson(record),
+    ];
+  }
+
+  /// Replaces the stored downloads of [owner] with [videos]. The records of
+  /// every other account are written back exactly as they were.
+  static Future<void> _writeRecords(
+    String owner,
+    Iterable<DownloadedVideo> videos,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final records = [
+      for (final record in _storedRecords(prefs))
+        if (_ownerOf(record) != owner) record,
+      for (final video in videos)
+        video.toJson()
+          ..remove('ownerId')
+          ..addAll({if (owner.isNotEmpty) 'ownerId': owner}),
+    ];
+    await prefs.setString(_storageKey, json.encode(records));
+  }
+
+  /// Gives the downloads recorded before downloads had an owner to the
+  /// account [id]. Files are not touched; records that have an owner are
+  /// left alone.
+  static Future<void> adoptUnowned(String id) async {
+    if (id.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final records = _storedRecords(prefs);
+    var changed = false;
+    for (final record in records) {
+      if (_ownerOf(record).isNotEmpty) continue;
+      record['ownerId'] = id;
+      changed = true;
+    }
+    if (changed) await prefs.setString(_storageKey, json.encode(records));
+  }
+
+  /// Records a finished download for [owner], the account it was made for.
+  Future<void> _recordDownload(String? owner, DownloadedVideo video) async {
+    if (CurrentStudent().ownerKey == owner) {
+      _downloadedVideos[video.id] = video;
+      await _saveDownloadedVideos();
+    } else if (owner != null) {
+      // The account signed out while the lesson was downloading: it is
+      // recorded for that account, not for whoever is signed in now.
+      await _writeRecords(owner, [
+        for (final other in await _readRecords(owner))
+          if (other.id != video.id) other,
+        video,
+      ]);
+    }
+  }
+
+  /// Records [video] as a download finished by the account [owner], the
+  /// way [downloadVideo] does once the file is written.
+  @visibleForTesting
+  Future<void> debugRecordDownload(String? owner, DownloadedVideo video) =>
+      _recordDownload(owner, video);
+
+  /// The on-disk name of a download made by the account [ownerId].
+  ///
+  /// The account is part of the name, so two students who download the same
+  /// lesson on one phone each have their own file: neither download nor
+  /// deletion by one touches the other's. Without an owner this is
+  /// [storageFileName], the name every earlier download has.
+  static String storageFileNameFor(String videoId, String? ownerId) {
+    final base = storageFileName(videoId);
+    if (ownerId == null || ownerId.isEmpty) return base;
+    final owner = ownerId.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '_');
+    final capped = owner.length > 40 ? owner.substring(0, 40) : owner;
+    return '${base.substring(0, base.length - '.enc'.length)}.o$capped.enc';
+  }
 
   static const String _storageKey = 'learnoo_downloaded_videos';
 
@@ -453,30 +585,75 @@ class EncryptedVideoService {
   /// Load downloaded videos from storage
   Future<void> loadDownloadedVideos() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final jsonString = prefs.getString(_storageKey);
-      if (jsonString != null) {
-        final List<dynamic> jsonList = json.decode(jsonString);
-        _downloadedVideos.clear();
-        for (var jsonItem in jsonList) {
-          final video = DownloadedVideo.fromJson(jsonItem);
-          _downloadedVideos[video.id] = video;
+      while (true) {
+        // A change being written is read back, never overtaken.
+        final pending = _lastSave;
+        await pending;
+        if (!identical(pending, _lastSave)) continue;
+        final owner = CurrentStudent().ownerKey;
+        final version = _videosVersion;
+        final stored = owner == null
+            ? const <DownloadedVideo>[]
+            : await _readRecords(owner);
+        // The account changed while reading: its own load follows.
+        if (CurrentStudent().ownerKey != owner) return;
+        // The list changed while reading: what was read is already old.
+        if (version != _videosVersion) continue;
+        final mine = _downloadedVideos..clear();
+        for (final video in stored) {
+          mine[video.id] = video;
         }
+        _videosLoaded = owner != null;
+        return;
       }
     } catch (e) {
       debugPrint('Error loading downloaded videos: $e');
     }
   }
 
-  /// Save downloaded videos to storage
-  Future<void> _saveDownloadedVideos() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final jsonList = _downloadedVideos.values.map((v) => v.toJson()).toList();
-      await prefs.setString(_storageKey, json.encode(jsonList));
-    } catch (e) {
-      debugPrint('Error saving downloaded videos: $e');
+  /// Bumped by every change to the list, so a read that began before the
+  /// change does not put the older list back.
+  int _videosVersion = 0;
+  Future<void> _lastSave = Future<void>.value();
+
+  /// Save downloaded videos to storage.
+  ///
+  /// Called right after the list changed. The account and the list are
+  /// taken as they are at that moment — signing out before the write runs
+  /// neither loses the change nor writes it under another account — and
+  /// writes run one after the other.
+  Future<void> _saveDownloadedVideos() {
+    final owner = CurrentStudent().ownerKey;
+    // Nobody is signed in: there is no list to save.
+    if (owner == null) return Future<void>.value();
+    final snapshot = Map<String, DownloadedVideo>.of(_downloadedVideos);
+    final wasLoaded = _videosLoaded;
+    _videosVersion++;
+
+    Future<void> write() async {
+      try {
+        if (!wasLoaded) {
+          // The list was not read for this account yet; what it already
+          // has stored must not be replaced by the little held in memory.
+          final stored = await _readRecords(owner);
+          for (final video in stored) {
+            snapshot.putIfAbsent(video.id, () => video);
+          }
+          if (CurrentStudent().ownerKey == owner && !_videosLoaded) {
+            final mine = _downloadedVideos;
+            for (final video in stored) {
+              mine.putIfAbsent(video.id, () => video);
+            }
+            _videosLoaded = true;
+          }
+        }
+        await _writeRecords(owner, snapshot.values);
+      } catch (e) {
+        debugPrint('Error saving downloaded videos: $e');
+      }
     }
+
+    return _lastSave = _lastSave.then((_) => write());
   }
 
   bool _isHlsUrl(String url) {
@@ -843,7 +1020,9 @@ class EncryptedVideoService {
     Map<String, String>? headers,
   }) async {
     final videoId = '${courseId}_$chapterId';
-    final fileName = storageFileName(videoId);
+    // The account the download is made for and recorded under.
+    final owner = CurrentStudent().ownerKey;
+    final fileName = storageFileNameFor(videoId, owner);
 
     // iOS blocks cleartext requests outright, so the lecture is fetched over
     // TLS there. The notifier stays keyed on the URL the caller gave us.
@@ -986,11 +1165,11 @@ class EncryptedVideoService {
         encryptionVersion: OfflineVideoCipher.kFormatVersion,
         currentViews: currentViews,
         maxViews: maxViews,
+        ownerId: owner ?? '',
       );
 
       // Save to storage
-      _downloadedVideos[videoId] = downloadedVideo;
-      await _saveDownloadedVideos();
+      await _recordDownload(owner, downloadedVideo);
 
       // Complete
       final completedProgress = EncryptedDownloadProgress(
@@ -1336,6 +1515,7 @@ class EncryptedVideoService {
         encryptionVersion: video.encryptionVersion,
         currentViews: newViewCount,
         maxViews: video.maxViews,
+        ownerId: video.ownerId,
       );
 
       _downloadedVideos[videoId] = updatedVideo;

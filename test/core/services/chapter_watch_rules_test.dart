@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:learnoo/core/local/models/pending_action.dart';
 import 'package:learnoo/core/services/chapter_watch_rules.dart';
 import 'package:learnoo/core/services/server_watch_session.dart';
+import 'package:learnoo/core/session/current_student.dart';
 import 'package:learnoo/core/sync/sync_processors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,6 +60,8 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    // Signed in, the account id not known yet: works on data without an owner.
+    CurrentStudent().debugSet();
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'token'});
   });
 

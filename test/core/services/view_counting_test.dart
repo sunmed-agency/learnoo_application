@@ -10,6 +10,7 @@ import 'package:learnoo/core/local/hive_boxes.dart';
 import 'package:learnoo/core/local/hive_service.dart';
 import 'package:learnoo/core/local/models/pending_action.dart';
 import 'package:learnoo/core/services/offline_view_service.dart';
+import 'package:learnoo/core/session/current_student.dart';
 import 'package:learnoo/core/sync/offline_queue_service.dart';
 import 'package:learnoo/core/sync/sync_processors.dart';
 import 'package:learnoo/features/course_content/data/chapter_repository.dart';
@@ -40,6 +41,8 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    // Signed in, the account id not known yet: works on data without an owner.
+    CurrentStudent().debugSet();
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'token'});
     await Hive.box<dynamic>(HiveBoxes.chapters).clear();
     await Hive.box<dynamic>(HiveBoxes.pendingActions).clear();

@@ -23,6 +23,7 @@ import 'core/widgets/app_update_gate.dart';
 import 'core/widgets/back_button_handler.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
+import 'core/session/current_student.dart';
 import 'core/session/session_end_reason.dart';
 import 'core/session/session_manager.dart';
 import 'features/home/data/notification_sync_service.dart';
@@ -43,6 +44,15 @@ void main() async {
   // Register all sync processors for pending actions
   // This enables offline queue to sync comments, progress, posts, etc.
   SyncProcessors.registerAll(syncService);
+
+  // Who is signed in, read off the device (no network): downloads, queued
+  // views and view rules are the account's, so it must be known before any
+  // of them is read — also when the app starts offline.
+  try {
+    await CurrentStudent().load();
+  } catch (e) {
+    debugPrint('[main] could not read the signed-in account: $e');
+  }
 
   // Sync any pending offline actions if online on startup
   if (syncService.isOnline && syncService.pendingCount > 0) {

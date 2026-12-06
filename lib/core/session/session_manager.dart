@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'current_student.dart';
+
 /// Two-stage session, mirroring `src/stores/authStore.ts` in the Next.js
 /// dashboard.
 ///
@@ -54,9 +56,15 @@ class SessionManager {
   Future<bool> activateSession() async {
     final token = _pendingToken;
     if (token == null || token.isEmpty) return false;
+    final userId = _pendingUser?['id'];
+    // Nobody owns the session until the new account is recorded below: what
+    // the previous account kept on this device must not be read meanwhile.
+    await CurrentStudent().signedOut();
     await _storage.write(key: _tokenKey, value: token);
     _activeTokenCache = token;
     _activeLoaded = true;
+    // The account the offline data on this device belongs to from now on.
+    await CurrentStudent().signedIn(userId);
     clearPendingAuth();
     return true;
   }
@@ -95,9 +103,12 @@ class SessionManager {
   /// stage. Only for flows the backend already treats as verified (password
   /// reset completion).
   Future<void> setActiveToken(String token) async {
+    final userId = _pendingUser?['id'];
+    await CurrentStudent().signedOut();
     await _storage.write(key: _tokenKey, value: token);
     _activeTokenCache = token;
     _activeLoaded = true;
+    await CurrentStudent().signedIn(userId);
     clearPendingAuth();
   }
 
@@ -109,8 +120,13 @@ class SessionManager {
   /// Drops both stages. Called on logout and on any unhandled 401.
   Future<void> clear() async {
     clearPendingAuth();
+    // First, and before the token goes: from here on nothing the account
+    // owns is readable or sent. Its downloads and queued views stay on the
+    // device for when it signs in again.
+    final forgotten = CurrentStudent().signedOut();
     _activeTokenCache = null;
     _activeLoaded = true;
+    await forgotten;
     await _storage.delete(key: _tokenKey);
     sessionRevoked.value++;
   }

@@ -11,6 +11,7 @@ import 'package:learnoo/core/network/api_exception.dart';
 import 'package:learnoo/core/services/device_service.dart';
 import 'package:learnoo/core/services/push_service.dart';
 import 'package:learnoo/core/services/student_scope.dart';
+import 'package:learnoo/core/session/current_student.dart';
 import 'package:learnoo/core/session/session_manager.dart';
 import 'package:learnoo/core/utils/in_flight.dart';
 
@@ -488,6 +489,9 @@ class AuthRepository {
       );
 
       final data = payload is Map ? payload['data'] : null;
+      // A session that began before the account id was kept on the device
+      // learns it here.
+      if (data is Map) await CurrentStudent().learn(data['id']);
       await _cacheWatermarkData(data is Map ? Map<String, dynamic>.from(data) : null);
 
       return _ok(data: data);

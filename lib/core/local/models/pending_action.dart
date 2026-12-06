@@ -10,6 +10,11 @@ class PendingAction {
   final String? lastError;
   final int? lastAttemptAt;
 
+  /// The account that created the action (the server's user id). It is only
+  /// ever sent with that account's token. `null` for an action queued before
+  /// actions had an owner.
+  final String? ownerId;
+
   PendingAction({
     required this.id,
     required this.type,
@@ -18,7 +23,8 @@ class PendingAction {
     this.retryCount = 0,
     this.lastError,
     this.lastAttemptAt,
-  });
+    String? ownerId,
+  }) : ownerId = (ownerId == null || ownerId.isEmpty) ? null : ownerId;
 
   /// Create from JSON map
   factory PendingAction.fromJson(Map<String, dynamic> json) {
@@ -30,6 +36,7 @@ class PendingAction {
       retryCount: json['retryCount'] as int? ?? 0,
       lastError: json['lastError'] as String?,
       lastAttemptAt: json['lastAttemptAt'] as int?,
+      ownerId: json['owner']?.toString(),
     );
   }
 
@@ -43,6 +50,7 @@ class PendingAction {
       'retryCount': retryCount,
       'lastError': lastError,
       'lastAttemptAt': lastAttemptAt,
+      if (ownerId != null) 'owner': ownerId,
     };
   }
 
@@ -63,8 +71,10 @@ class PendingAction {
     int? retryCount,
     String? lastError,
     int? lastAttemptAt,
+    String? ownerId,
   }) {
     return PendingAction(
+      ownerId: ownerId ?? this.ownerId,
       id: id ?? this.id,
       type: type ?? this.type,
       payload: payload ?? this.payload,

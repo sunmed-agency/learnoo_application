@@ -19,6 +19,7 @@ import '../models/pdf_annotation.dart';
 import '../managers/pdf_annotation_manager.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../../../../core/utils/coerce.dart';
+import '../../../../core/utils/latest_call_guard.dart';
 import '../../../../core/services/student_scope.dart';
 import '../../../../core/network/api_constants.dart';
 import '../../../../core/utils/watermark_text.dart';
@@ -115,6 +116,12 @@ class VideoControllerHandler {
   /// The answer to the source still loading, if any; [_releaseController]
   /// ends it so a caller left waiting on a player that was taken down stops.
   Completer<BetterPlayerController?>? _pendingInit;
+
+  /// Only the newest build may create a player. Releasing the old one takes
+  /// time (it is paused first), and two builds asked for together both used
+  /// to get past that wait and each create a player: the second took over and
+  /// the first was left playing with nothing holding it.
+  final LatestCallGuard _builds = LatestCallGuard();
   Duration _currentPosition = Duration.zero;
   Duration _totalDuration = Duration.zero;
   bool _isPlaying = false;
@@ -237,6 +244,8 @@ class VideoControllerHandler {
     onControlsVisibilityChanged = null;
     onPlaybackError = null;
 
+    // A build still waiting for the old player to go must not create one now.
+    _builds.invalidate();
     await _releaseController();
   }
 
@@ -328,7 +337,9 @@ class VideoControllerHandler {
     required VoidCallback onBufferingEnd,
     required VoidCallback onTimeout,
   }) async {
+    final build = _builds.begin();
     await _releaseController();
+    if (!_builds.isCurrent(build)) return null;
 
     final dataSource = BetterPlayerDataSource(
       BetterPlayerDataSourceType.file,
@@ -341,6 +352,9 @@ class VideoControllerHandler {
 
     final completer = Completer<BetterPlayerController?>();
     _pendingInit = completer;
+    // A failing player sends its error several times in a row; each one used
+    // to start its own rebuild.
+    var failureReported = false;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
       if (!identical(_controller, controller)) return;
@@ -364,6 +378,8 @@ class VideoControllerHandler {
           if (!completer.isCompleted) completer.complete(_controller);
           break;
         case BetterPlayerEventType.exception:
+          if (failureReported) break;
+          failureReported = true;
           _initTimeoutTimer?.cancel();
           onError();
           if (!completer.isCompleted) completer.complete(null);
@@ -424,7 +440,8 @@ class VideoControllerHandler {
       controller.setupDataSource(dataSource).catchError((Object _) {
         if (!identical(_controller, controller)) return;
         _initTimeoutTimer?.cancel();
-        if (!completer.isCompleted) {
+        if (!completer.isCompleted && !failureReported) {
+          failureReported = true;
           onError();
           completer.complete(null);
         }
@@ -443,7 +460,9 @@ class VideoControllerHandler {
     Map<String, String>? headers,
     bool autoPlay = true,
   }) async {
+    final build = _builds.begin();
     await _releaseController();
+    if (!_builds.isCurrent(build)) return null;
 
     final isHls =
         videoUrl.toLowerCase().contains('.m3u8') ||
@@ -498,6 +517,9 @@ class VideoControllerHandler {
 
     final completer = Completer<BetterPlayerController?>();
     _pendingInit = completer;
+    // A failing player sends its error several times in a row; each one used
+    // to start its own rebuild.
+    var failureReported = false;
 
     _initTimeoutTimer = Timer(_initTimeout, () {
       if (!identical(_controller, controller)) return;
@@ -522,6 +544,8 @@ class VideoControllerHandler {
           if (!completer.isCompleted) completer.complete(_controller);
           break;
         case BetterPlayerEventType.exception:
+          if (failureReported) break;
+          failureReported = true;
           _initTimeoutTimer?.cancel();
           if (_hasInitialized && onPlaybackError != null) {
             // The source was good enough to start: this is a stall or a lost
@@ -585,7 +609,8 @@ class VideoControllerHandler {
       controller.setupDataSource(dataSource).catchError((Object _) {
         if (!identical(_controller, controller)) return;
         _initTimeoutTimer?.cancel();
-        if (!completer.isCompleted) {
+        if (!completer.isCompleted && !failureReported) {
+          failureReported = true;
           onError();
           completer.complete(null);
         }
@@ -738,6 +763,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// keeps dying cannot loop forever.
   int _playbackRecoveries = 0;
   static const int _maxPlaybackRecoveries = 2;
+
+  /// Recoveries further apart than this are separate stalls, not one stream
+  /// that keeps dying, so the count starts again.
+  static const Duration _playbackRecoveryWindow = Duration(minutes: 2);
+  DateTime? _lastPlaybackRecoveryAt;
+
+  /// Only the newest request to build the player goes through; see
+  /// [_initializeVideoPlayer].
+  final LatestCallGuard _playerBuilds = LatestCallGuard();
 
   String _duration = '00:00';
   List<dynamic> _attachments = [];
@@ -2054,11 +2088,17 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
   Future<void> _initializeVideoPlayer() async {
     if (_videoUrl.isEmpty) return;
+    // A recovery, a fallback, a timeout and the retry button can all ask for
+    // a player within the same moment. Only the last request builds one; an
+    // earlier one stops at its next step instead of building a second player
+    // or using up the position to resume from.
+    final build = _playerBuilds.begin();
 
     // Both are local lookups; run them together rather than back to back.
     final connectivityFuture = _videoHandler.checkConnectivity();
     final tokenFuture = _authRepository.getToken();
     final hasInternet = await connectivityFuture;
+    if (!mounted || !_playerBuilds.isCurrent(build)) return;
     if (!hasInternet && !_isOfflineMode) {
       setState(() {
         _hasVideoError = true;
@@ -2101,6 +2141,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _videoHandler.onPlaybackError = _recoverPlaybackError;
     try {
       final token = await tokenFuture;
+      if (!mounted || !_playerBuilds.isCurrent(build)) return;
       final Map<String, String> headers = {
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
         'Accept': '*/*',
@@ -2114,8 +2155,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
       // Resuming: start paused, seek, then play — otherwise the player
       // renders and buffers from 0 and immediately throws that away.
+      // Kept until a player really starts: if this build is replaced or the
+      // source fails, the next one must still resume here and not from zero.
       final pendingResume = _pendingResumePosition;
-      _pendingResumePosition = null;
       final resumeAt = pendingResume ??
           (widget.initialPosition > 0
               ? Duration(seconds: widget.initialPosition)
@@ -2138,6 +2180,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       // every slow start open two new players.
       if (controller == null) return;
 
+      _pendingResumePosition = null;
       setState(() {
         _isVideoLoading = false;
         _retryCount = 0;
@@ -2150,8 +2193,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _revealControls();
 
       if (resumeAt != null) {
-        await _betterPlayerController!.seekTo(resumeAt);
-        await _betterPlayerController?.play();
+        // The player can be replaced during either step; the one that
+        // replaced it does its own seek.
+        await controller.seekTo(resumeAt);
+        if (!mounted || !identical(_betterPlayerController, controller)) return;
+        await controller.play();
       }
 
       if (!_isOfflineMode && _betterPlayerController != null) {
@@ -2180,6 +2226,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         _audioWatermarkService!.start(_betterPlayerController!);
       }
     } catch (e) {
+      // A build that was replaced fails on a player already taken down; that
+      // is not a reason to move to the next source.
+      if (!_playerBuilds.isCurrent(build)) return;
       _onVideoErrorWithMessage(e.toString());
     }
   }
@@ -2263,6 +2312,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     await Future<void>.delayed(Duration.zero);
     if (!mounted) return;
 
+    final now = DateTime.now();
+    final last = _lastPlaybackRecoveryAt;
+    if (last != null && now.difference(last) > _playbackRecoveryWindow) {
+      _playbackRecoveries = 0;
+    }
+    // Also when giving up below: "retry" then resumes here, not from zero.
+    if (resumeAt > const Duration(seconds: 1)) {
+      _pendingResumePosition = resumeAt;
+    }
+
     if (_playbackRecoveries >= _maxPlaybackRecoveries) {
       debugPrint(
         '[LectureDetail] Playback failed again on candidate #$_candidateIndex; giving up after $_playbackRecoveries recoveries',
@@ -2278,11 +2337,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
 
     _playbackRecoveries++;
+    _lastPlaybackRecoveryAt = now;
     debugPrint(
       '[LectureDetail] Playback interrupted; rebuilding the same source at ${resumeAt.inSeconds}s (recovery $_playbackRecoveries)',
     );
-    _pendingResumePosition =
-        resumeAt > const Duration(seconds: 1) ? resumeAt : null;
     await _releasePlayer();
     if (!mounted) return;
     await _initializeVideoPlayer();
@@ -2341,6 +2399,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     _videoHandler.setRetrying(true);
     _viewCountApiCalled = false;
+    // The student asked for it: the stall recoveries start counting again.
+    _playbackRecoveries = 0;
 
     // Reset candidate sequence on explicit retry
     if (_videoCandidates.isNotEmpty) {

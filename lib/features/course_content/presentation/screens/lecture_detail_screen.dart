@@ -52,6 +52,8 @@ import '../widgets/learnoo_video_controls.dart';
 import '../widgets/still_watching_prompt.dart';
 import '../widgets/capture_blocked_notice.dart';
 import '../../domain/resume_position.dart';
+import '../../domain/queued_views_wait.dart';
+import '../../../../core/services/connectivity_service.dart';
 import '../../../../core/services/screen_protection_service.dart';
 import '../widgets/lecture_header.dart';
 import '../widgets/attachments_list.dart';
@@ -1971,9 +1973,19 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       if (_offlineViewService.getOfflineViewsSync(widget.chapterId) == 0) {
         return;
       }
-      await SyncService().syncPendingActions().timeout(
-        const Duration(seconds: 8),
-      );
+      // Offline nothing can be delivered: do not hold the lesson for it.
+      // The views stay queued and go out when the connection returns.
+      var hasConnection = true;
+      try {
+        hasConnection = await ConnectivityService().hasConnection().timeout(
+          const Duration(seconds: 1),
+        );
+      } catch (_) {
+        // Unknown: wait as before.
+      }
+      final wait = queuedViewsDeliveryWait(hasConnection: hasConnection);
+      if (wait == Duration.zero) return;
+      await SyncService().syncPendingActions().timeout(wait);
     } catch (e) {
       debugPrint('[LectureDetail] Queued views not delivered yet: $e');
     }
@@ -1989,10 +2001,12 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
 
     setState(() => _isLoadingChapter = true);
-    _courseLocked = await _resolveCourseLocked();
     // Views this device still holds go to the server first, so its answer
     // below already includes them and the server decides, not this device.
-    await _deliverQueuedViews();
+    // Whether the course is locked is a separate question, asked meanwhile.
+    final delivering = _deliverQueuedViews();
+    _courseLocked = await _resolveCourseLocked();
+    await delivering;
     if (!mounted) return;
     // A reload (e.g. after an activation code) is a new opening: the previous
     // watch session still holds the server's old answer and would refuse it.

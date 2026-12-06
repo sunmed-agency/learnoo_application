@@ -56,6 +56,11 @@ class _FakeNativePlayer {
       'height': 720.0,
     });
   }
+
+  /// The player [textureId] reported a failure (a stall, a lost connection).
+  void failed(int textureId) {
+    _events[textureId]?.error(code: 'VideoError', message: 'Source error');
+  }
 }
 
 void main() {
@@ -140,5 +145,52 @@ void main() {
     expect(await last, isNotNull);
     expect(native.alive, {4});
   });
-}
 
+  test('two rebuilds started together leave a single player', () async {
+    final playing = open('https://api.example/storage/chapter-1-480.mp4');
+    await settle();
+    native.initialized(1);
+    expect(await playing, isNotNull);
+
+    // Two recoveries of the same stall, started in the same turn: before the
+    // fix both went past the release and each built a player.
+    final first = open('https://api.example/storage/chapter-1-480.mp4');
+    final second = open('https://api.example/storage/chapter-1-480.mp4');
+    await settle();
+
+    expect(await first, isNull);
+    // Player 1 and one rebuild — not a third.
+    expect(native.calls.where((c) => c == 'create'), hasLength(2));
+    expect(native.alive, hasLength(1));
+    native.initialized(native.alive.single);
+    expect(await second, isNotNull);
+    expect(errors, 0);
+  });
+
+  test('a burst of player errors is reported once', () async {
+    var playbackErrors = 0;
+    handler.onPlaybackError = () => playbackErrors++;
+    final playing = open('https://api.example/storage/chapter-1-480.mp4');
+    await settle();
+    native.initialized(1);
+    expect(await playing, isNotNull);
+
+    native.failed(1);
+    native.failed(1);
+    native.failed(1);
+    await settle();
+
+    expect(playbackErrors, 1);
+    expect(errors, 0);
+  });
+
+  test('a player released while one is being built stays released', () async {
+    final opening = open('https://api.example/storage/chapter-1-480.mp4');
+    // The screen closes in the same turn the build was asked for.
+    await handler.dispose();
+    await settle();
+
+    expect(await opening, isNull);
+    expect(native.alive, isEmpty);
+  });
+}

@@ -1515,6 +1515,8 @@
     "initializing": "جارٍ تهيئة الحماية...",
     "scanning": "جارٍ الفحص الأمني...",
     "screen_recording": "تم اكتشاف تسجيل للشاشة",
+    "capture_blocked_title": "تم إيقاف الفيديو",
+    "capture_blocked_message": "أوقف تسجيل الشاشة أو عرضها على شاشة أخرى، ثم اضغط تشغيل للمتابعة.",
     "rooted_device": "تم اكتشاف جهاز معدّل (Root/Jailbreak)",
     "split_screen": "وضع تقسيم الشاشة غير مسموح",
     "suspicious_apps": "تم اكتشاف تطبيقات مشبوهة (Zoom/Meet/برامج التسجيل)",

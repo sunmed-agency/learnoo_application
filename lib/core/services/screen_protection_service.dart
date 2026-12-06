@@ -50,11 +50,10 @@ class ScreenProtectionService {
   /// listener + Android 15 screen-recording callback, iOS `isCaptured`) and
   /// by the screen_capture_event plugin.
   final CaptureSignal _capture = CaptureSignal();
-  bool _closingForScreenRecording = false;
   final ValueNotifier<bool> _mediaCaptureActive = ValueNotifier<bool>(false);
 
-  /// Re-checks a believed-active capture on iOS, where both signals are edges
-  /// that can stay latched (see [CaptureSignal]).
+  /// Re-checks a believed-active capture: the signals are edges that can stay
+  /// latched (see [CaptureSignal]).
   Timer? _captureVerifyTimer;
   AppLifecycleListener? _lifecycleListener;
   bool _verifying = false;
@@ -69,20 +68,20 @@ class ScreenProtectionService {
   ValueListenable<bool> get mediaCaptureActive => _mediaCaptureActive;
 
   void _updateMediaCapture() {
+    // Android used to close the whole app here, without a word, also for a TV
+    // or a second screen. It now does what iOS does: the lecture is paused and
+    // muted (the picture is already black) and the player says why.
     _mediaCaptureActive.value = isProtectionActive && _capture.isCapturing;
-    if (_mediaCaptureActive.value && Platform.isAndroid) {
-      unawaited(_closeForScreenRecording());
-    }
     _syncCaptureVerifyTimer();
   }
 
-  /// iOS only: while capture is believed active, keep asking the platform
-  /// whether it still is. Both iOS signals are edges, so without this a
+  /// While capture is believed active, keep asking the platform whether it
+  /// still is. The signals are edges, so without this a
   /// "started" that is never followed by a "stopped" — AirPlay, mirroring, a
   /// recording begun before launch, or a notification missed while the app was
   /// suspended — left every video player paused and muted for good.
   void _syncCaptureVerifyTimer() {
-    if (!Platform.isIOS || !_mediaCaptureActive.value) {
+    if (!_mediaCaptureActive.value) {
       _captureVerifyTimer?.cancel();
       _captureVerifyTimer = null;
       return;
@@ -98,15 +97,23 @@ class ScreenProtectionService {
   ///
   /// Safe to call at any time; a platform that cannot answer leaves the
   /// current state alone, so protection never relaxes on a failed check.
-  ///
-  /// iOS only. Android's own channel reports recording live (display listener
-  /// plus the Android 15 callback) and closes the app for it, so nothing there
-  /// needs — or may risk — a second opinion.
   Future<void> refreshCaptureState() async {
-    if (!Platform.isIOS) return;
+    if (!Platform.isIOS && !Platform.isAndroid) return;
     if (!_isInitialized || screenCaptureAllowed || _verifying) return;
     _verifying = true;
     try {
+      if (Platform.isAndroid) {
+        // Two different things are watched on Android (displays and the
+        // recorder's file), so each source is asked about its own signal.
+        final bool? native = await _readNativeCaptureState();
+        final bool? plugin = await _readPluginCaptureState();
+        final wasCapturing = _capture.isCapturing;
+        if (native != null) _capture.setNative(native);
+        if (plugin != null) _capture.setPlugin(plugin);
+        _updateMediaCapture();
+        if (wasCapturing && !_capture.isCapturing) _resetSecurityStatus();
+        return;
+      }
       final bool? capturing = await _readCaptureState();
       if (capturing == null) return;
       if (_capture.verify(capturing)) {
@@ -122,12 +129,19 @@ class ScreenProtectionService {
   }
 
   /// The platform's current answer, or null when neither side could answer.
-  Future<bool?> _readCaptureState() async {
+  Future<bool?> _readCaptureState() async =>
+      await _readPluginCaptureState() ?? await _readNativeCaptureState();
+
+  Future<bool?> _readPluginCaptureState() async {
     try {
       return await _captureEvent.isRecording();
     } catch (e) {
       debugPrint('[ScreenProtection] Plugin capture check failed: ${e.runtimeType}');
+      return null;
     }
+  }
+
+  Future<bool?> _readNativeCaptureState() async {
     try {
       return await _channel.invokeMethod<bool>('isScreenRecording');
     } on MissingPluginException {
@@ -135,19 +149,6 @@ class ScreenProtectionService {
     } on PlatformException catch (e) {
       debugPrint('[ScreenProtection] Native capture check failed: ${e.code}');
       return null;
-    }
-  }
-
-  Future<void> _closeForScreenRecording() async {
-    if (_closingForScreenRecording) return;
-    _closingForScreenRecording = true;
-    try {
-      await _channel.invokeMethod<void>('closeForScreenRecording');
-    } on MissingPluginException {
-      _closingForScreenRecording = false;
-    } on PlatformException catch (e) {
-      _closingForScreenRecording = false;
-      debugPrint('[ScreenProtection] Recording shutdown failed: ${e.code}');
     }
   }
 

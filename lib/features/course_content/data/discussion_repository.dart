@@ -384,6 +384,57 @@ class DiscussionRepository with OfflineFirstRepository {
     return getAllCached(HiveBoxes.comments);
   }
 
+  /// Adds, changes or takes off the viewer's emoji on a discussion message.
+  ///
+  /// `POST /v1/discussion/{id}/reaction` with `{emoji}` — the same call as the
+  /// website's `discussionsApi.react`. The server toggles: the same emoji
+  /// removes it, another one replaces it. On success `data` holds the fresh
+  /// `reactions` list and `my_reaction`. Never queued offline: a reaction that
+  /// lands minutes later would toggle the wrong way.
+  Future<Map<String, dynamic>> reactToDiscussion(int discussionId, String emoji) async {
+    final token = await _getToken();
+    if (token == null) return {'success': false, 'message': 'errors.no_token'.tr()};
+
+    final url = Uri.parse(
+      '${ApiConstants.baseUrl}${ApiConstants.discussion}/$discussionId/reaction',
+    );
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+          'lang': ApiClient.locale,
+        },
+        body: jsonEncode({'emoji': emoji}),
+      );
+
+      dynamic data;
+      try {
+        data = jsonDecode(response.body);
+      } catch (_) {
+        data = null;
+      }
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {'success': true, 'data': data is Map ? data['data'] : null};
+      }
+      final message = data is Map ? data['message']?.toString() : null;
+      return {
+        'success': false,
+        'message': (message == null || message.trim().isEmpty)
+            ? 'course_discussion.reaction_failed'.tr()
+            : message,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'course_discussion.reaction_failed'.tr(),
+      };
+    }
+  }
+
   /// Get pending comments for a chapter (for optimistic UI)
   List<Map<String, dynamic>> getPendingComments(int chapterId) {
     final pendingActions = _queue.getPendingActionsByType(PendingActionTypes.comment);

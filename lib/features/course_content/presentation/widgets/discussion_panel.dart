@@ -5,6 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../data/discussion_repository.dart';
+import '../../domain/discussion_reactions.dart';
+
+/// Sends the viewer's emoji for a discussion; answers like
+/// [DiscussionRepository.reactToDiscussion].
+typedef DiscussionReactor = Future<Map<String, dynamic>> Function(
+  int discussionId,
+  String emoji,
+);
+
 class DiscussionPanel extends StatefulWidget {
   final int currentPositionSeconds;
   final bool isLoading;
@@ -45,6 +55,9 @@ class DiscussionPanel extends StatefulWidget {
   /// Base URL for resolving relative image paths returned by the API.
   final String apiBaseUrl;
 
+  /// Sends an emoji reaction. Defaults to the API; tests pass their own.
+  final DiscussionReactor? onReact;
+
   const DiscussionPanel({
     super.key,
     required this.currentPositionSeconds,
@@ -75,6 +88,7 @@ class DiscussionPanel extends StatefulWidget {
     this.isCapturingFrame = false,
     this.onDismissFrame,
     this.apiBaseUrl = 'https://api.learnoo.app',
+    this.onReact,
   });
 
   @override
@@ -86,6 +100,87 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
   final Set<String> _showReplyInput = {};
   final Map<String, TextEditingController> _replyControllers = {};
   final Set<String> _postingReply = {};
+
+  /// Reactions changed in this panel, by discussion id: the optimistic state
+  /// while the request is out, then the server's answer.
+  final Map<String, DiscussionReactionState> _reactionOverrides = {};
+
+  /// The message whose emoji row is open, if any.
+  String? _reactionPickerFor;
+
+  /// Messages with a reaction request in flight (one at a time per message).
+  final Set<String> _reacting = {};
+
+  /// Only messages the server knows can be reacted to — a comment still
+  /// waiting in the offline queue has a local, non-numeric id.
+  static int? _serverIdOf(dynamic discussion) {
+    if (discussion is! Map) return null;
+    final id = discussion['id'];
+    if (id is int) return id;
+    return int.tryParse(id?.toString().trim() ?? '');
+  }
+
+  DiscussionReactionState _reactionsOf(dynamic discussion) {
+    final id = discussion is Map ? discussion['id']?.toString() : null;
+    return _reactionOverrides[id] ??
+        DiscussionReactionState.fromDiscussion(discussion);
+  }
+
+  /// Shows the tap at once, then takes the server's counts; on failure the
+  /// message goes back to what it showed before, with the reason.
+  Future<void> _react(dynamic discussion, String emoji) async {
+    final serverId = _serverIdOf(discussion);
+    if (serverId == null) return;
+    final key = serverId.toString();
+    if (_reacting.contains(key)) return;
+
+    final hadOverride = _reactionOverrides.containsKey(key);
+    final before = _reactionsOf(discussion);
+    final optimistic = before.toggled(emoji);
+    setState(() {
+      _reacting.add(key);
+      _reactionPickerFor = null;
+      _reactionOverrides[key] = optimistic;
+    });
+
+    Map<String, dynamic> result;
+    try {
+      final send = widget.onReact ?? DiscussionRepository().reactToDiscussion;
+      result = await send(serverId, emoji);
+    } catch (_) {
+      result = const {'success': false};
+    }
+
+    final ok = result['success'] == true;
+    final confirmed = ok
+        ? DiscussionReactionState.fromResponse(result['data'], optimistic)
+        : before;
+    // Keep the list itself in step so the answer survives closing the panel.
+    final written = ok && confirmed.writeInto(discussion);
+    if (!mounted) return;
+    setState(() {
+      _reacting.remove(key);
+      if (written || (!ok && !hadOverride)) {
+        // The list now holds the truth (or never changed): read it from there,
+        // so a later refresh from the server is not hidden by a stale copy.
+        _reactionOverrides.remove(key);
+      } else {
+        _reactionOverrides[key] = confirmed;
+      }
+    });
+    if (!ok) {
+      final message = result['message']?.toString();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            (message == null || message.trim().isEmpty)
+                ? 'course_discussion.reaction_failed'.tr()
+                : message,
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -833,10 +928,16 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
             createdAt: createdAt,
             imageUrl: imageUrl,
           ),
+          if (_reactionsOf(discussion).reactions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 48, top: 8),
+              child: _buildReactionChips(discussion),
+            ),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 48, top: 8),
             child: Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
                 _buildActionChip(
                   icon: Icons.reply,
@@ -850,6 +951,8 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
                   }),
                   active: showReplyInput,
                 ),
+                if (_serverIdOf(discussion) != null)
+                  _buildReactionButton(discussion),
                 if (replyCount > 0)
                   _buildActionChip(
                     icon: isExpanded ? Icons.expand_less : Icons.expand_more,
@@ -869,6 +972,11 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
               ],
             ),
           ),
+          if (_reactionPickerFor == id && _serverIdOf(discussion) != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 48, top: 8),
+              child: _buildReactionPicker(discussion),
+            ),
           if (showReplyInput) _buildReplyComposer(id),
           if (isExpanded && allReplies.isNotEmpty)
             Padding(
@@ -1061,6 +1169,138 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
               const SizedBox(height: 8),
               _buildNetworkImage(imageUrl, height: 120),
             ],
+            if (_serverIdOf(reply) != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildReactionChips(reply),
+                  _buildReactionButton(reply),
+                ],
+              ),
+              if (_reactionPickerFor == _serverIdOf(reply).toString()) ...[
+                const SizedBox(height: 8),
+                _buildReactionPicker(reply),
+              ],
+            ] else if (_reactionsOf(reply).reactions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _buildReactionChips(reply),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The emoji under a message, with how many reacted; tapping one adds mine
+  /// or takes it off, like the website's `ReactionChips`.
+  Widget _buildReactionChips(dynamic discussion) {
+    final state = _reactionsOf(discussion);
+    if (state.reactions.isEmpty) return const SizedBox.shrink();
+    final serverId = _serverIdOf(discussion);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final r in state.reactions)
+          GestureDetector(
+            key: ValueKey('reaction-chip-$serverId-${r.emoji}'),
+            onTap: serverId == null ? null : () => _react(discussion, r.emoji),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: r.mine ? _p.chip : _p.sheet,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: r.mine ? _p.accent : _p.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(r.emoji, style: const TextStyle(fontSize: 14)),
+                  if (r.count > 1) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      r.count.toString(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _p.body,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The smiley beside Reply — my own emoji once I reacted — that opens the
+  /// emoji row.
+  Widget _buildReactionButton(dynamic discussion) {
+    final id = _serverIdOf(discussion).toString();
+    final mine = _reactionsOf(discussion).mine;
+    final open = _reactionPickerFor == id;
+    return Semantics(
+      button: true,
+      label: 'course_discussion.react'.tr(),
+      child: GestureDetector(
+        key: ValueKey('reaction-button-$id'),
+        onTap: () => setState(() => _reactionPickerFor = open ? null : id),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: open ? const Color(0xFF3451E5) : _p.chip,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: mine != null
+              ? Text(mine, style: const TextStyle(fontSize: 14, height: 1.1))
+              : Icon(
+                  Icons.add_reaction_outlined,
+                  size: 16,
+                  color: open ? Colors.white : _p.accent,
+                ),
+        ),
+      ),
+    );
+  }
+
+  /// The row of emoji to choose from, in the server's order.
+  Widget _buildReactionPicker(dynamic discussion) {
+    final id = _serverIdOf(discussion).toString();
+    final mine = _reactionsOf(discussion).mine;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+          color: _p.sheet,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: _p.border),
+        ),
+        child: Wrap(
+          spacing: 2,
+          children: [
+            for (final emoji in kReactionEmojis)
+              GestureDetector(
+                key: ValueKey('reaction-pick-$id-$emoji'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _react(discussion, emoji),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: mine == emoji ? _p.chip : Colors.transparent,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                ),
+              ),
           ],
         ),
       ),

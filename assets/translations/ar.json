@@ -1316,7 +1316,9 @@
     "untitled_category": "قسم بدون عنوان"
   },
   "course_discussion": {
-    "show_replies": "عرض الردود ({})"
+    "show_replies": "عرض الردود ({})",
+    "react": "تفاعل",
+    "reaction_failed": "تعذّر حفظ تفاعلك. يُرجى المحاولة مرة أخرى."
   },
   "notifications_push": {
     "channel_name": "عام",

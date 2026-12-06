@@ -1280,7 +1280,9 @@
     "untitled_category": "Untitled Category"
   },
   "course_discussion": {
-    "show_replies": "Show replies ({})"
+    "show_replies": "Show replies ({})",
+    "react": "React",
+    "reaction_failed": "Could not save your reaction. Please try again."
   },
   "notifications_push": {
     "channel_name": "General",

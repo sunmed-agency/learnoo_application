@@ -1,0 +1,35 @@
+# iOS release build on Codemagic (a Mac in the cloud), started by hand from the Codemagic site.
+# Signing and the upload use the App Store Connect API key saved in Codemagic as the
+# "Learnoo ASC" integration (Team settings > Integrations); no key or password lives in this repo.
+# The version comes from pubspec.yaml (e.g. 1.0.8+23), the same number as Google Play and Huawei.
+workflows:
+  ios-release:
+    name: iOS release (App Store)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Learnoo ASC
+    environment:
+      flutter: 3.47.9
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.learnoo
+    scripts:
+      - name: Get packages
+        script: flutter pub get
+      - name: Install pods
+        script: find . -name "Podfile" -execdir pod install \;
+      - name: Use the signing profiles
+        script: xcode-project use-profiles
+      - name: Build IPA
+        script: flutter build ipa --release --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Goes to TestFlight first; sending it to App Store review stays a step in App Store Connect.
+        submit_to_testflight: true
+        submit_to_app_store: false

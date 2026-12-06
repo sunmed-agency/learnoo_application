@@ -4,6 +4,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:learnoo/core/services/app_config_service.dart';
 import 'package:learnoo/core/services/screen_protection_service.dart';
 
 /// A fail-safe wrapper that protects sensitive content.
@@ -83,7 +84,11 @@ class _SecureWrapperState extends State<SecureWrapper> with WidgetsBindingObserv
       });
       _performInitialSecurityScan();
       // Periodically check for suspicious apps on Android
-      _appCheckTimer = Timer.periodic(const Duration(seconds: 5), (_) => _scanForSuspiciousApps());
+      // (every app config `protection.app_scan_seconds`, 5 by default).
+      _appCheckTimer = Timer.periodic(
+        AppConfigService().config.appScanEvery,
+        (_) => _scanForSuspiciousApps(),
+      );
     } else {
       // Protection disabled or on emulator - mark as safe immediately
       if (_isEmulator && kDebugMode) {

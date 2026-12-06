@@ -2,24 +2,18 @@ import 'package:better_player_plus/better_player_plus.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/services/app_config_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/video_quality.dart';
 
-/// Playback speeds offered, matching `SPEED_OPTIONS` in the web player.
-const List<double> kVideoSpeedOptions = [
-  0.25,
-  0.5,
-  0.75,
-  1,
-  1.25,
-  1.5,
-  1.75,
-  2,
-];
+/// Playback speeds offered: the server's list (app config `player.speeds`),
+/// by default the web player's `SPEED_OPTIONS`.
+List<double> get kVideoSpeedOptions => AppConfigService().config.speeds;
 
-/// Sleep-timer choices in minutes, matching `SLEEP_TIMER_OPTIONS` on the web.
-/// `0` means off.
-const List<int> kSleepTimerOptions = [0, 5, 10, 15, 30, 45, 60];
+/// Sleep-timer choices in minutes (app config `player.sleep_timer_minutes`),
+/// by default `SLEEP_TIMER_OPTIONS` on the web. `0` means off.
+List<int> get kSleepTimerOptions =>
+    AppConfigService().config.sleepTimerMinutes;
 
 /// The player's settings menu.
 ///

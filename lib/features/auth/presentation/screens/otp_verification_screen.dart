@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 
 import '../../../../core/realtime/otp_listener.dart';
+import '../../../../core/services/app_config_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../../../features/academic/presentation/screens/university_selection_screen.dart';
@@ -45,7 +46,9 @@ class OtpVerificationScreen extends StatefulWidget {
 
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   static const int _codeLength = 6;
-  static const int _resendSeconds = 81;
+  /// Wait before the code can be sent again: the server's value (app config
+  /// `auth.otp_resend_seconds`), 81 seconds by default.
+  final int _resendSeconds = AppConfigService().config.otpResendSeconds;
 
   final List<TextEditingController> _controllers =
       List.generate(_codeLength, (_) => TextEditingController());
@@ -55,7 +58,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   final _otpListener = OtpListener();
 
   Timer? _timer;
-  int _secondsRemaining = _resendSeconds;
+  late int _secondsRemaining = _resendSeconds;
   bool _isLoading = false;
   bool _isSending = false;
   bool _autoSubmitted = false;

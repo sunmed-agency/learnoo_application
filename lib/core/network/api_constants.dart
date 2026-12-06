@@ -86,6 +86,10 @@ class ApiConstants {
   /// Minimum app version per store (public; read at start and on resume).
   static const String appUpdate = '/v1/app-update';
 
+  /// What the server may change without a store release (public; read at
+  /// start, hourly and on resume).
+  static const String appConfig = '/v1/app-config';
+
   // Social links endpoint
   static const String socialLinks = '/v1/social-link';
 

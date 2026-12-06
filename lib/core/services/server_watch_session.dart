@@ -60,6 +60,7 @@ class ServerWatchSession extends ChangeNotifier {
     String? sessionId,
     this.heartbeatEvery = const Duration(seconds: 15),
     this.sampleEvery = const Duration(seconds: 1),
+    this.resumeMin = resumeMinSeconds,
   }) : _loadState = loadState,
        _sendHeartbeat = sendHeartbeat,
        sessionId = sessionId ?? newSessionId();
@@ -79,6 +80,10 @@ class ServerWatchSession extends ChangeNotifier {
   final String sessionId;
   final Duration heartbeatEvery;
   final Duration sampleEvery;
+
+  /// [resumeMinSeconds] as the caller wants it for this opening (the app
+  /// config's `player.resume_min_seconds`).
+  final int resumeMin;
 
   /// A move of the video bigger than this between two samples is a seek, not
   /// watching. Samples are a second apart; 2x speed moves about two seconds.
@@ -306,10 +311,10 @@ class ServerWatchSession extends ChangeNotifier {
     required int savedSeconds,
     required int durationSeconds,
     required int currentSeconds,
+    int minSeconds = resumeMinSeconds,
   }) {
-    if (savedSeconds < resumeMinSeconds) return false;
-    if (durationSeconds > 0 &&
-        savedSeconds >= durationSeconds - resumeMinSeconds) {
+    if (savedSeconds < minSeconds) return false;
+    if (durationSeconds > 0 && savedSeconds >= durationSeconds - minSeconds) {
       return false;
     }
     return currentSeconds <= resumeMaxStartSeconds;
@@ -342,6 +347,7 @@ class ServerWatchSession extends ChangeNotifier {
       savedSeconds: _resumeSeconds,
       durationSeconds: playback.duration.inSeconds,
       currentSeconds: playback.position.inSeconds,
+      minSeconds: resumeMin,
     )) {
       return false;
     }

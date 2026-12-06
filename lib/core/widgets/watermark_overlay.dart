@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
+import '../services/app_config_service.dart';
+
 /// Enhanced watermark overlay with multiple display modes and opacity control
 class WatermarkOverlay extends StatefulWidget {
   final String userName;
@@ -42,7 +44,8 @@ class _WatermarkOverlayState extends State<WatermarkOverlay> {
   }
 
   void _startAnimation() {
-    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
+    // App config `protection.watermark_move_seconds`, 10 by default.
+    _timer = Timer.periodic(AppConfigService().config.watermarkMoveEvery, (_) {
       if (mounted) {
         setState(() {
           _position = _random.nextDouble();

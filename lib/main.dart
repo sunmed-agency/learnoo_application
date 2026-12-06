@@ -9,6 +9,9 @@ import 'core/services/share_link_service.dart';
 import 'features/home/presentation/share_link_opener.dart';
 import 'core/network/api_client.dart';
 import 'core/services/websocket_service.dart';
+import 'core/services/app_config_service.dart';
+import 'core/utils/text_overrides_asset_loader.dart';
+import 'core/widgets/maintenance_gate.dart';
 import 'core/services/feature_service.dart';
 import 'core/services/feature_manager.dart';
 import 'core/services/video_settings_service.dart';
@@ -55,7 +58,14 @@ void main() async {
     featureInitialization(),
     // Push (Firebase) when this build has its config files; otherwise off.
     PushService().initialize(),
+    // Last good app config off the device (no network): the texts the server
+    // replaced are needed before the first frame.
+    AppConfigService().initialize(),
   ]);
+
+  // Timings, option lists, home order, maintenance and texts owned by the
+  // server. Never waited for: the app starts on the saved copy or defaults.
+  AppConfigService().start();
 
   // Exam / live session links shared by teachers, including the one that
   // started the app; opened once the student's home screen is up.
@@ -101,6 +111,11 @@ void main() async {
       supportedLocales: const [Locale('en'), Locale('ar')],
       path: 'assets/translations',
       fallbackLocale: const Locale('en'),
+      // Bundled texts with the server's replacements (app config `texts`)
+      // laid over them; new replacements apply on the next start.
+      assetLoader: TextOverridesAssetLoader(
+        (language) => AppConfigService().config.textsFor(language),
+      ),
       // Use real CLDR plural rules so Arabic picks zero/one/two/few/many/other.
       ignorePluralRules: false,
       child: LearnooApp(
@@ -220,8 +235,9 @@ class _HomeAppState extends State<LearnooApp> with WidgetsBindingObserver {
               ? TextDirection.rtl
               : TextDirection.ltr,
           // Above the navigator: an app below the dashboard's minimum version
-          // shows only the "update required" screen.
-          child: AppUpdateGate(child: child!),
+          // shows only the "update required" screen; under it, the server's
+          // maintenance notice.
+          child: AppUpdateGate(child: MaintenanceGate(child: child!)),
         );
       },
     );

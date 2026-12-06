@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:screen_capture_event/screen_capture_event.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_config_service.dart';
 import 'capture_signal.dart';
 import 'feature_manager.dart';
 
@@ -59,7 +60,10 @@ class ScreenProtectionService {
   bool _verifying = false;
 
   /// How often an active capture is re-checked against the platform.
-  static const Duration captureVerifyInterval = Duration(seconds: 3);
+  /// The server's value (app config `protection.capture_check_seconds`),
+  /// 3 seconds by default.
+  static Duration get captureVerifyInterval =>
+      AppConfigService().config.captureCheckEvery;
 
   /// True while the screen is being recorded/captured and the dashboard
   /// requires protection: video players must pause and stay muted (the

@@ -1535,5 +1535,8 @@
   "update_required_title": "التحديث مطلوب",
   "update_required_message": "يتوفر إصدار جديد من التطبيق. يرجى تحديثه من المتجر للمتابعة.",
   "update_required_button": "تحديث الآن",
-  "update_store_open_failed": "تعذّر فتح المتجر. يرجى فتحه وتحديث التطبيق يدويًا."
+  "update_store_open_failed": "تعذّر فتح المتجر. يرجى فتحه وتحديث التطبيق يدويًا.",
+  "maintenance_title": "التطبيق تحت الصيانة",
+  "maintenance_message": "نعمل حاليًا على تحسين الخدمة وسنعود خلال وقت قصير. نشكركم على تفهّمكم.",
+  "maintenance_retry": "إعادة المحاولة"
 }

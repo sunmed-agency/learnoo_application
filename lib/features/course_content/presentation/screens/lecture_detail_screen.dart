@@ -32,6 +32,7 @@ import '../../../../core/services/chapter_audio_watermark_service.dart';
 import '../../../../core/sync/sync_processors.dart';
 import '../../../../core/services/chapter_watch_rules.dart';
 import '../../../../core/services/server_watch_session.dart';
+import '../../../../core/services/app_config_service.dart';
 import '../../../../core/services/better_player_watch_playback.dart';
 import '../widgets/view_meter_overlay.dart';
 import '../../../../core/services/capture_media_guard.dart';
@@ -1071,7 +1072,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   void _startServerWatch() {
     final chapterId = int.tryParse(widget.chapterId);
     if (_isOfflineMode || chapterId == null || _serverWatch != null) return;
+    final appConfig = AppConfigService().config;
     final session = ServerWatchSession(
+      // Owned by the server (app config `player`); 15 s each by default.
+      heartbeatEvery: appConfig.heartbeatEvery,
+      resumeMin: appConfig.resumeMinSeconds,
       loadState: () => _chapterRepository.getWatchState(chapterId),
       sendHeartbeat: (body) =>
           _chapterRepository.sendWatchHeartbeat(chapterId, body),
@@ -1185,6 +1190,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
             : _recordViewOnServer(),
       );
       final session = ServerWatchSession(
+        resumeMin: AppConfigService().config.resumeMinSeconds,
         loadState: backend.loadState,
         sendHeartbeat: backend.heartbeat,
         onViews: (count, _) {

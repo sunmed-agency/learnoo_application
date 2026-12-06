@@ -338,4 +338,72 @@ void main() {
     await unlimited.load();
     expect(unlimited.viewsExhausted, isFalse);
   });
+
+  group('the server decides the lock (the website\'s viewsUsedUp)', () {
+    Future<ServerWatchSession> loaded(Map<String, dynamic> data) async {
+      final session = makeSession(
+        state: WatchApiResponse(statusCode: 200, data: data),
+      );
+      expect(await session.load(), isTrue);
+      return session;
+    }
+
+    test('view_limit_reached locks, whatever the numbers say', () async {
+      final session = await loaded({
+        ..._state(count: 1, limit: 3),
+        'watch_access_state': 'view_limit_reached',
+      });
+      expect(session.accessState, 'view_limit_reached');
+      expect(session.viewsExhausted, isTrue);
+    });
+
+    test('available with views left never locks', () async {
+      final session = await loaded({
+        ..._state(count: 2, limit: 3),
+        'watch_access_state': 'available',
+      });
+      expect(session.accessState, 'available');
+      expect(session.viewsExhausted, isFalse);
+    });
+
+    test('an older server without the state still locks by its count', () async {
+      final session = await loaded(_state(count: 3, limit: 3));
+      expect(session.accessState, isNull);
+      expect(session.viewsExhausted, isTrue);
+    });
+
+    test('staff are never locked by views', () async {
+      final session = await loaded({
+        'tracked': false,
+        'threshold_seconds': 600,
+        'watch_access_state': 'view_limit_reached',
+      });
+      expect(session.viewsExhausted, isFalse);
+    });
+
+    test('the opening that used the last view plays on', () async {
+      final session = await loaded(_state(count: 2, limit: 3));
+      session.attach(playback);
+      playback.position = const Duration(seconds: 600);
+      session.sample();
+      replies.add(
+        const WatchApiResponse(
+          statusCode: 200,
+          data: {
+            'tracked': true,
+            'counted': true,
+            'session_counted': true,
+            'views': {'count': 3, 'limit': 3, 'remaining': 0},
+          },
+        ),
+      );
+      session.continueAndCount();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(session.sessionCounted, isTrue);
+      expect(session.remaining, 0);
+      expect(session.viewsExhausted, isFalse);
+      session.dispose();
+    });
+  });
 }

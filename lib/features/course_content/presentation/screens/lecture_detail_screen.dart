@@ -27,6 +27,7 @@ import '../../../../core/services/feature_manager.dart';
 import '../../../../core/services/pdf_watermark_service.dart';
 import '../../../../core/services/download_service.dart';
 import '../../../../core/services/offline_view_service.dart';
+import '../../../../core/sync/sync_service.dart';
 import '../../../../core/services/chapter_audio_watermark_service.dart';
 import '../../../../core/services/video_watch_tracker.dart';
 import '../../../../core/services/server_watch_session.dart';
@@ -740,6 +741,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// The server's reason for refusing this chapter, e.g. `activation_required`.
   String? _watchAccessState;
 
+  /// Views this device counted and the server has not received yet (the
+  /// offline queue, a downloaded copy) used the lesson up. The only lock by
+  /// views the app decides itself; everything else is the server's answer.
+  bool _lockedByDeviceViews = false;
+
   /// Scheduled, unpublished or still-processing lessons: no activation code
   /// can open them, so they must not show the activation prompt.
   bool get _isNotAvailableYet => const {
@@ -1284,6 +1290,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     setState(() {
       _canWatch = false;
+      _lockedByDeviceViews = true;
       _errorMessage = 'course.maximum_views_reached'.tr();
     });
 
@@ -1949,6 +1956,23 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     return canOpenChapterPdf(_chapterData, courseLocked: _courseLocked);
   }
 
+  /// Sends the views still waiting in the queue for this lesson, when there
+  /// are any and the server can be reached; gives up quietly otherwise (the
+  /// views stay queued and keep counting on this device).
+  Future<void> _deliverQueuedViews() async {
+    try {
+      await _ensureOfflineViewInitialized();
+      if (_offlineViewService.getOfflineViewsSync(widget.chapterId) == 0) {
+        return;
+      }
+      await SyncService().syncPendingActions().timeout(
+        const Duration(seconds: 8),
+      );
+    } catch (e) {
+      debugPrint('[LectureDetail] Queued views not delivered yet: $e');
+    }
+  }
+
   Future<void> _loadChapterDetails() async {
     if (widget.chapterId.isEmpty) {
       setState(() {
@@ -1960,6 +1984,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     setState(() => _isLoadingChapter = true);
     _courseLocked = await _resolveCourseLocked();
+    // Views this device still holds go to the server first, so its answer
+    // below already includes them and the server decides, not this device.
+    await _deliverQueuedViews();
+    if (!mounted) return;
+    // A reload (e.g. after an activation code) is a new opening: the previous
+    // watch session still holds the server's old answer and would refuse it.
+    _serverWatch?.dispose();
+    _serverWatch = null;
+    _serverWatchReady = null;
     try {
       final result = await _chapterRepository.getChapterById(widget.chapterId);
       if (result['success'] && mounted) {
@@ -1984,6 +2017,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           // Fresh server data replaces any earlier error, e.g. the
           // view-limit message after a code has just reset the views.
           _errorMessage = null;
+          // So does the server's earlier refusal and this device's own lock:
+          // both are decided again from this answer.
+          _watchAccessState = null;
+          _lockedByDeviceViews = false;
           _chapterData = data;
           // Same coercion as everywhere else: the API mixes true, 1 and "1".
           _isLocked = coerceFlagOrNull(attributes['is_locked']) ?? true;
@@ -2021,6 +2058,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         )) {
           setState(() {
             _errorMessage = 'course.maximum_views_reached'.tr();
+            _lockedByDeviceViews = true;
             _canWatch = false;
             _isLoadingChapter = false;
           });
@@ -2237,6 +2275,19 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         if (serverCounts && _serverWatch!.viewsExhausted) {
           _onServerWatchDenied('view_limit_reached', null);
           return;
+        }
+        if (serverCounts && _serverWatch!.tracked) {
+          // The server says the lesson is available: its numbers replace the
+          // ones from the chapter payload (which may be a cached copy). Only
+          // the views still queued on this device are added.
+          final session = _serverWatch!;
+          final queued = _offlineViewService.getOfflineViewsSync(
+            widget.chapterId,
+          );
+          setState(() {
+            _maxViews = normalizedMaxViews(session.limit);
+            _currentViews = session.count + queued;
+          });
         }
         // Before the session follows the player: its first report must not
         // save "second 0" over the place the student is about to resume from.
@@ -3273,8 +3324,12 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   @override
   Widget build(BuildContext context) {
     if (_isLoadingChapter) return _buildLoadingScreen();
-    final bool isViewLimitReached = _watchAccessState == 'view_limit_reached' ||
-        (_maxViews > 0 && _currentViews >= _maxViews);
+    // The server's word, or views still held on this device — never the
+    // count on screen alone (see [lessonLockedByViews]).
+    final bool isViewLimitReached = lessonLockedByViews(
+      serverAccessState: _watchAccessState,
+      lockedByDeviceViews: _lockedByDeviceViews,
+    );
     if (_errorMessage != null && _chapterData == null)
       return _buildErrorScreen();
     if (isViewLimitReached && _errorMessage != null) return _buildErrorScreen();
@@ -3446,8 +3501,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     final isMaxViewsError =
         !_isNotAvailableYet &&
         (errorLower.contains('maximum') && errorLower.contains('views') ||
-            _watchAccessState == 'view_limit_reached' ||
-            (_currentViews > 0 && _maxViews > 0 && _currentViews >= _maxViews));
+            lessonLockedByViews(
+              serverAccessState: _watchAccessState,
+              lockedByDeviceViews: _lockedByDeviceViews,
+            ));
     final showActivationButton = isLockedError || isMaxViewsError;
     final primaryColor = showActivationButton
         ? const Color(0xFF3451E5)

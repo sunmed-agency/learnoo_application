@@ -79,6 +79,32 @@ void main() {
     test('no limit never locks', () {
       expect(lockedByQueuedViews(serverViews: 9, queuedViews: 9, maxViews: 0), isFalse);
     });
+
+    test('the lesson screen locks on the server\'s word or queued views only', () {
+      // The server says available: a count on screen can never lock it.
+      expect(
+        lessonLockedByViews(serverAccessState: 'available', lockedByDeviceViews: false),
+        isFalse,
+      );
+      expect(
+        lessonLockedByViews(serverAccessState: null, lockedByDeviceViews: false),
+        isFalse,
+      );
+      expect(
+        lessonLockedByViews(serverAccessState: 'view_limit_reached', lockedByDeviceViews: false),
+        isTrue,
+      );
+      // Another refusal is not a view lock.
+      expect(
+        lessonLockedByViews(serverAccessState: 'activation_required', lockedByDeviceViews: false),
+        isFalse,
+      );
+      // Views this device holds and the server has not received.
+      expect(
+        lessonLockedByViews(serverAccessState: 'available', lockedByDeviceViews: true),
+        isTrue,
+      );
+    });
   });
 
   group('recording a view', () {

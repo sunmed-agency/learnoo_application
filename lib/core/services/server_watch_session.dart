@@ -90,6 +90,7 @@ class ServerWatchSession extends ChangeNotifier {
   int _limit = 0;
   int _count = 0;
   int _resumeSeconds = 0;
+  String? _accessState;
   bool _sessionCounted = false;
   DateTime? _countedAt;
 
@@ -133,11 +134,22 @@ class ServerWatchSession extends ChangeNotifier {
   /// Whether the next view to count is the student's last one.
   bool get isLastView => _limit > 0 && (_remaining ?? 0) <= 1;
 
+  /// The server's `watch_access_state` when the lesson was opened, e.g.
+  /// `available` or `view_limit_reached`; null when it sent none.
+  String? get accessState => _accessState;
+
   /// Every view is used and this opening is not the one that used the last
   /// of them: the lesson must not play at all. Without this a new opening
   /// played everything before the point for free, again and again.
+  ///
+  /// The server's own word comes first (`view_limit_reached`), then its
+  /// count — the website's `viewsUsedUp`. Nothing counted on this device is
+  /// read here: when the server says a view is left, the lesson plays.
   bool get viewsExhausted =>
-      _tracked && _limit > 0 && (_remaining ?? 1) <= 0 && !_sessionCounted;
+      _tracked &&
+      !_sessionCounted &&
+      (_accessState == 'view_limit_reached' ||
+          (_limit > 0 && (_remaining ?? 1) <= 0));
 
   WatchPlayback? _playback;
   Timer? _sampler;
@@ -171,6 +183,7 @@ class ServerWatchSession extends ChangeNotifier {
     _thresholdSeconds = _int(data['threshold_seconds']) ?? 0;
     _percent = _int(data['percent']) ?? 0;
     _resumeSeconds = _int(data['resume_seconds']) ?? 0;
+    _accessState = data['watch_access_state']?.toString();
     _readViews(data['views']);
     _ready = true;
     _notify();

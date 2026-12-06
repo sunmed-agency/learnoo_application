@@ -158,6 +158,21 @@ bool lockedByQueuedViews({
 }) =>
     maxViews > 0 && queuedViews > 0 && serverViews + queuedViews >= maxViews;
 
+/// Whether the lesson screen shows the "views used up" lock.
+///
+/// Only two things may lock a lesson by its views: the server saying so
+/// (`view_limit_reached`, from the chapter request, the watch state or a
+/// refused report), and views this device counted that the server has not
+/// received yet ([lockedByDeviceViews], see [lockedByQueuedViews] and offline
+/// playback). A count the screen happens to hold is never enough: the server
+/// keeps a spent last view watchable for a while, so `count >= limit` next to
+/// any unrelated error used to close a lesson the server was still serving.
+bool lessonLockedByViews({
+  required String? serverAccessState,
+  required bool lockedByDeviceViews,
+}) =>
+    serverAccessState == 'view_limit_reached' || lockedByDeviceViews;
+
 /// Minutes of playback required before a view is counted.
 ///
 /// `0` (or absent) means the view is registered as soon as playback starts.

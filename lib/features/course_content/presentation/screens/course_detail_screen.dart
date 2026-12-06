@@ -34,6 +34,9 @@ import 'lecture_detail_screen.dart';
 import 'pdf_reviewer_screen.dart';
 import 'live_session_detail_screen.dart';
 import '../widgets/live_room_widgets.dart';
+import '../widgets/course_activation_box.dart';
+import '../../../category_tree/presentation/cubit/category_tree_cubit.dart';
+import '../../../category_tree/presentation/widgets/course_activation_dialog.dart';
 
 class CourseDetailScreen extends StatefulWidget {
   final String courseId;
@@ -92,6 +95,35 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   /// The course record's `is_locked` (the web's `courseIsLocked`). Locked
   /// until the record says otherwise.
   bool _courseRecordLocked = true;
+
+  /// True once the course record has answered. The "Activate course" box
+  /// waits for it, so an open course never flashes as locked while loading.
+  bool _courseRecordLoaded = false;
+
+  /// Runs the activation-code request for the shared activation dialog.
+  CategoryTreeCubit? _activationCubit;
+
+  /// The website's `lockedCourse`: show the activation box under the header.
+  bool get _showCourseActivationBox => _courseRecordLoaded && _isCourseLocked;
+
+  /// Opens the same activation-code dialog the course cards use.
+  void _openCourseActivation() {
+    final cubit = _activationCubit ??= CategoryTreeCubit();
+    CourseActivationDialog.show(
+      context: context,
+      courseId: widget.courseId,
+      courseTitle: _loadedTitle ?? widget.title,
+      cubit: cubit,
+      onSuccess: _refreshAfterActivation,
+    );
+  }
+
+  /// The course is open now: read it, its library and the student's
+  /// activations again from the server instead of assuming what changed.
+  Future<void> _refreshAfterActivation() async {
+    if (!mounted) return;
+    await Future.wait([_loadScope(), _loadData()]);
+  }
 
   /// Whether the course is locked for this student: the web reads the course
   /// record's `is_locked`; an activated enrolment also unlocks it.
@@ -285,6 +317,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           }
           _heroSubtitleParts = heroParts;
           _courseRecordLocked = courseIsLocked(courseData);
+          _courseRecordLoaded = true;
         });
 
         // 1. Lectures and Chapters from course attributes ONLY
@@ -493,6 +526,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _activationCubit?.close();
     super.dispose();
   }
 
@@ -1112,6 +1146,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         children: [
           _buildHeader(),
           // _buildProgressSection(),
+          if (_showCourseActivationBox)
+            CourseActivationBox(onActivate: _openCourseActivation),
           _buildTabBar(),
           Expanded(
             child: TabBarView(

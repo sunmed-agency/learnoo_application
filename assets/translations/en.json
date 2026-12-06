@@ -488,7 +488,9 @@
     "resume_continue_counts": "Continue (counts a view)",
     "views_usage_badge": "{} / {} views",
     "has_exam": "Has exam",
-    "video_not_ready": "Video not ready yet"
+    "video_not_ready": "Video not ready yet",
+    "activate_to_access": "Activate to access",
+    "activate_course": "Activate Course"
   },
   "exams": {
     "title": "Quizzes & Exams",

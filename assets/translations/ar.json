@@ -488,7 +488,9 @@
     "resume_continue_counts": "كمّل من هنا (تتحسب مشاهدة)",
     "views_usage_badge": "{} / {} مشاهدة",
     "has_exam": "يحتوي على امتحان",
-    "video_not_ready": "الفيديو غير جاهز بعد"
+    "video_not_ready": "الفيديو غير جاهز بعد",
+    "activate_to_access": "فعّل للوصول",
+    "activate_course": "تفعيل المادة"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",

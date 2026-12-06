@@ -4,7 +4,6 @@ import 'package:easy_localization/easy_localization.dart';
 
 import '../../../../core/theme/dynamic_theme.dart';
 import '../../../../core/widgets/link_card_widget.dart';
-import 'change_password_screen.dart';
 import 'help_faq_screen.dart';
 import 'terms_privacy_screen.dart';
 
@@ -89,20 +88,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   url: 'https://learnoo.app/delete-account',
                   title: 'settings.delete_account'.tr(),
                   description: 'settings.delete_account_description'.tr(),
-                ),
-                _buildNavigationItem(
-                  icon: FontAwesomeIcons.lock,
-                  label: 'settings.change_password'.tr(),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const ChangePasswordScreen(),
-                      ),
-                    );
-                  },
-                  iconColor: const Color(0xFFF59E0B),
-                  isDark: isDark,
                 ),
                 Container(
                   margin: const EdgeInsets.only(bottom: 2),

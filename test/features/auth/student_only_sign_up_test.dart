@@ -130,6 +130,12 @@ void main() {
       await pump(tester, language, const LoginScreen());
 
       expect(find.text(t.parentLogin), findsOneWidget);
+      // A student has no password: nothing to type one in, nothing to reset.
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        find.textContaining(language == 'ar' ? 'نسيت' : 'Forget'),
+        findsNothing,
+      );
 
       await tester.tap(find.text(t.signUp));
       await tester.pumpAndSettle();

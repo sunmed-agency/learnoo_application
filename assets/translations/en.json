@@ -13,21 +13,12 @@
     "dark_mode": "Dark Mode",
     "auto_download": "Auto-Download on WiFi",
     "section_account": "ACCOUNT",
-    "change_password": "Change Password",
     "language": "Language",
     "section_support": "SUPPORT",
     "help_faq": "Help & FAQ",
     "terms_privacy": "Terms & Privacy Policy",
     "delete_account": "Delete Account",
     "delete_account_description": "Verify your phone number to request permanent account deletion."
-  },
-  "change_password": {
-    "title": "Change Password",
-    "current_password": "Current Password",
-    "new_password": "New Password",
-    "confirm_password": "Confirm Password",
-    "update_btn": "UPDATE PASSWORD",
-    "create_strong": "Create a strong password"
   },
   "help_faq": {
     "title": "Help & FAQ",
@@ -38,8 +29,6 @@
     "a1": "Go to the Live Sessions tab on the main screen, find your scheduled session, and tap 'Join Live' when it begins.",
     "q2": "Where can I find my course notes?",
     "a2": "You can find your course notes and attachments in the materials and summaries section of your course dashboard.",
-    "q3": "How to reset my password?",
-    "a3": "Go to the login screen and tap on 'Forgot password?' to receive a verification code on your registered mobile number or email.",
     "q4": "Troubleshooting video playback",
     "a4": "Check your internet connection, ensure the app is updated to the latest version, or try downloading the video for offline viewing."
   },
@@ -94,7 +83,6 @@
     "email_phone_hint": "Enter your phone number",
     "password": "Password",
     "enter_password": "Enter your password",
-    "forget_password": "Forget password?",
     "login": "LOGIN",
     "dont_have_account": "Don't have account? ",
     "sign_up": "Sign up",

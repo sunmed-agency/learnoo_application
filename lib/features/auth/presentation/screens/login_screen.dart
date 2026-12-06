@@ -8,7 +8,6 @@ import '../../../../core/widgets/primary_button.dart';
 import '../../data/auth_repository.dart';
 import '../../domain/device_authorization.dart';
 import '../../../parent/presentation/screens/parent_login_screen.dart';
-import '../screens/forgot_password_screen.dart';
 import '../screens/otp_verification_screen.dart';
 import '../screens/profile_screen.dart';
 
@@ -352,26 +351,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _isLoading ? null : _handleLogin,
                   ),
                   const SizedBox(height: 20),
-                  Center(
-                    child: TextButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const ForgotPasswordScreen(),
-                          ),
-                        );
-                      },
-                      child: Text(
-                        'auth.forget_password'.tr(),
-                        style: const TextStyle(
-                          color: AppColors.textGray,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
                   Center(
                     child: TextButton(
                       onPressed: () {

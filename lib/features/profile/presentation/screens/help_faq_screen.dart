@@ -21,10 +21,6 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
       'answer': 'help_faq.a2'.tr(),
     },
     {
-      'question': 'help_faq.q3'.tr(),
-      'answer': 'help_faq.a3'.tr(),
-    },
-    {
       'question': 'help_faq.q4'.tr(),
       'answer': 'help_faq.a4'.tr(),
     },

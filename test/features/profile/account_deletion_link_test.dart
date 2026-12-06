@@ -55,6 +55,11 @@ void main() {
         language == 'ar' ? 'حذف الحساب' : 'Delete Account',
       );
       await tester.scrollUntilVisible(link, 100);
+      // Students have no password, so there is nothing to change here.
+      expect(
+        find.textContaining(language == 'ar' ? 'كلمة المرور' : 'Password'),
+        findsNothing,
+      );
       await tester.tap(link);
       await tester.pumpAndSettle();
 

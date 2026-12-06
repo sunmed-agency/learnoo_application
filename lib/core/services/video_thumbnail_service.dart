@@ -54,10 +54,18 @@ class VideoThumbnailService {
       '${thumbDir.path}/${_generateCacheKey(url)}.jpg';
 
   /// Whether frames can be extracted from [videoUrl] at all.
+  ///
+  /// Lesson streams are encrypted HLS behind `/hls/...` (e.g.
+  /// `/hls/chapter/1159/playlist`, no `.m3u8` in the path). Android's frame
+  /// extractor fetches them without the student's token, so the server
+  /// answers 401 and no frame ever comes — it only cost requests.
   static bool isExtractable(String videoUrl) {
     if (videoUrl.isEmpty) return false;
     final path = videoUrl.toLowerCase().split('?').first;
-    return !path.endsWith('.m3u8');
+    if (path.endsWith('.m3u8')) return false;
+    final uri = Uri.tryParse(path);
+    final segments = uri?.pathSegments ?? const <String>[];
+    return segments.isEmpty || segments.first != 'hls';
   }
 
   /// Cached thumbnail path for [videoUrl], or `null` — never extracts.

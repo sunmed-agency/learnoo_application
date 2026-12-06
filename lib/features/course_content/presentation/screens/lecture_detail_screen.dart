@@ -3270,7 +3270,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   @override
   Widget build(BuildContext context) {
     if (_isLoadingChapter) return _buildLoadingScreen();
-    final bool isViewLimitReached = _maxViews > 0 && _currentViews >= _maxViews;
+    final bool isViewLimitReached = _watchAccessState == 'view_limit_reached' ||
+        (_maxViews > 0 && _currentViews >= _maxViews);
     if (_errorMessage != null && _chapterData == null)
       return _buildErrorScreen();
     if (isViewLimitReached && _errorMessage != null) return _buildErrorScreen();
@@ -3442,6 +3443,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     final isMaxViewsError =
         !_isNotAvailableYet &&
         (errorLower.contains('maximum') && errorLower.contains('views') ||
+            _watchAccessState == 'view_limit_reached' ||
             (_currentViews > 0 && _maxViews > 0 && _currentViews >= _maxViews));
     final showActivationButton = isLockedError || isMaxViewsError;
     final primaryColor = showActivationButton

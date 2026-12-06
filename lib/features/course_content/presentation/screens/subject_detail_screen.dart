@@ -393,9 +393,14 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
       }
 
       // Fetch posts for all courses in this subject
+      // One request per course, all sent together instead of one after the
+      // other; the answers are read in the order of the courses.
       final List<Post> allPosts = [];
-      for (final courseId in courseIds) {
-        final result = await _communityRepository.getPosts(courseId: courseId);
+      final results = await Future.wait([
+        for (final courseId in courseIds)
+          _communityRepository.getPosts(courseId: courseId),
+      ]);
+      for (final result in results) {
         if (result['success'] && result['data'] != null) {
           final posts = result['data'] as List<Post>;
           allPosts.addAll(posts);
@@ -1058,6 +1063,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                     ClipOval(
                       child: Image.network(
                         widget.subjectImage!,
+                        // Decoded near the size it is drawn at, not at full size.
+                        cacheWidth: 192,
                         width: 48,
                         height: 48,
                         fit: BoxFit.cover,
@@ -1655,6 +1662,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                 borderRadius: BorderRadius.circular(12),
                 child: Image.network(
                   coverImage,
+                  // Decoded near the size it is drawn at, not at full size.
+                  cacheWidth: 400,
                   width: 80,
                   height: 100,
                   fit: BoxFit.cover,
@@ -3375,6 +3384,8 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen>
                   ? ClipOval(
                       child: Image.network(
                         link.attributes.icon,
+                        // Decoded near the size it is drawn at, not at full size.
+                        cacheWidth: 112,
                         width: 28,
                         height: 28,
                         fit: BoxFit.cover,

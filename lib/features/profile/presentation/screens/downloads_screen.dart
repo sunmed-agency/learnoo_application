@@ -565,6 +565,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               child: video.thumbnailUrl.isNotEmpty
                   ? Image.network(
                       video.thumbnailUrl,
+                      // Decoded near the size it is drawn at, not at full size.
+                      cacheWidth: 400,
                       fit: BoxFit.cover,
                       width: 100,
                       height: 60,

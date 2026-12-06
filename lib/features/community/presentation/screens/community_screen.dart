@@ -791,6 +791,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ? ClipOval(
                       child: Image.network(
                         iconUrl,
+                        // Decoded near the size it is drawn at, not at full size.
+                        cacheWidth: 96,
                         width: 24,
                         height: 24,
                         fit: BoxFit.cover,

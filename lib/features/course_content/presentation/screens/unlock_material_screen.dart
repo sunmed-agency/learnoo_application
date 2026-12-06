@@ -237,6 +237,8 @@ class _UnlockMaterialScreenState extends State<UnlockMaterialScreen> {
                                 borderRadius: BorderRadius.circular(12),
                                 child: Image.network(
                                   coverImage,
+                                  // Decoded near the size it is drawn at, not at full size.
+                                  cacheWidth: 360,
                                   width: 70,
                                   height: 90,
                                   fit: BoxFit.cover,

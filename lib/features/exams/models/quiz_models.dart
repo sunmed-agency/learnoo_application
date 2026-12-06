@@ -1,5 +1,6 @@
 import '../../../core/utils/coerce.dart';
 import '../domain/exam_media_url.dart';
+import '../domain/exam_timer.dart';
 import '../domain/quiz_activation_lock.dart';
 
 // Quiz/Exam Model
@@ -416,6 +417,15 @@ class QuizAttempt {
   final DateTime? finishedAt;
   final DateTime createdAt;
 
+  /// The server's `started_at`, or `null` when it sent none (unlike
+  /// [startedAt], which then falls back to the time of parsing).
+  final DateTime? serverStartedAt;
+
+  /// When this device received the answer that started the attempt — the same
+  /// instant as the server's `started_at`, on this device's clock. Set only
+  /// for an attempt this device has just started; see `resolveExamStart`.
+  final DateTime? startResponseAt;
+
   QuizAttempt({
     required this.id,
     required this.userId,
@@ -425,20 +435,31 @@ class QuizAttempt {
     required this.startedAt,
     this.finishedAt,
     required this.createdAt,
+    this.serverStartedAt,
+    this.startResponseAt,
   });
 
-  factory QuizAttempt.fromJson(Map<String, dynamic> json) {
-    final attributes = json['attributes'] ?? {};
+  /// [startResponseAt] is passed only when [json] is the answer to starting
+  /// the attempt. Every field tolerates a missing, null or mistyped value.
+  factory QuizAttempt.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? startResponseAt,
+  }) {
+    final rawAttributes = json['attributes'];
+    final Map attributes = rawAttributes is Map ? rawAttributes : const {};
+    final serverStartedAt = parseExamInstant(attributes['started_at']);
 
     return QuizAttempt(
       id: json['id']?.toString() ?? '',
       userId: attributes['user_id']?.toString() ?? '',
-      quizId: attributes['quiz_id'] ?? 0,
-      score: attributes['score'] ?? 0,
-      totalScore: attributes['total_score'] ?? 0,
-      startedAt: DateTime.tryParse(attributes['started_at'] ?? '') ?? DateTime.now(),
-      finishedAt: DateTime.tryParse(attributes['finished_at'] ?? ''),
-      createdAt: DateTime.tryParse(attributes['created_at'] ?? '') ?? DateTime.now(),
+      quizId: coerceInt(attributes['quiz_id']),
+      score: coerceInt(attributes['score']),
+      totalScore: coerceInt(attributes['total_score']),
+      startedAt: serverStartedAt ?? DateTime.now(),
+      finishedAt: parseExamInstant(attributes['finished_at']),
+      createdAt: parseExamInstant(attributes['created_at']) ?? DateTime.now(),
+      serverStartedAt: serverStartedAt,
+      startResponseAt: startResponseAt,
     );
   }
 

@@ -276,7 +276,9 @@ class ExamRepository {
 
       return {
         'success': true,
-        'data': QuizAttempt.fromJson(data),
+        // The server has just created the attempt: this moment is its start
+        // on this device's clock, whatever that clock says.
+        'data': QuizAttempt.fromJson(data, startResponseAt: DateTime.now()),
         'message': payload is Map ? payload['message'] : null,
       };
     } catch (e) {

@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../data/exam_repository.dart';
 import '../../domain/exam_review.dart';
 import '../../domain/exam_score.dart';
+import '../../domain/exam_timer.dart';
 import '../../models/quiz_models.dart';
 import 'exam_results_screen.dart';
 import 'exams_list_screen.dart';
@@ -34,6 +35,38 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   int _currentQuestionIndex = 0;
   int _remainingSeconds = 0;
   Timer? _timer;
+
+  /// When this attempt really started, on this device's clock. The countdown
+  /// is always `start + duration - now`, as on the website, so opening the
+  /// screen again never gives time back.
+  late DateTime _examStartedAt;
+  final ExamStartStore _examStartStore = const ExamStartStore();
+
+  int _secondsLeftNow() => examRemainingSeconds(
+        startedAt: _examStartedAt,
+        durationMinutes: widget.quiz.duration,
+        now: DateTime.now(),
+      );
+
+  /// Picks up the start saved on an earlier opening of this attempt (if any),
+  /// then remembers the start for the next one.
+  Future<void> _restoreExamStart() async {
+    final attemptId = widget.attempt.id;
+    final saved = await _examStartStore.read(attemptId);
+    if (!mounted) return;
+    if (saved != null) {
+      setState(() {
+        _examStartedAt = resolveExamStart(
+          now: DateTime.now(),
+          serverStartedAt: widget.attempt.serverStartedAt,
+          startResponseAt: widget.attempt.startResponseAt,
+          savedStartedAt: saved,
+        );
+        _remainingSeconds = _secondsLeftNow();
+      });
+    }
+    await _examStartStore.save(attemptId, _examStartedAt);
+  }
   List<QuizQuestion> _questions = [];
   bool _isLoading = true;
   bool _isSubmitting = false;
@@ -68,7 +101,13 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _remainingSeconds = widget.quiz.duration * 60;
+    _examStartedAt = resolveExamStart(
+      now: DateTime.now(),
+      serverStartedAt: widget.attempt.serverStartedAt,
+      startResponseAt: widget.attempt.startResponseAt,
+    );
+    _remainingSeconds = _secondsLeftNow();
+    _restoreExamStart();
     _initializeProtection();
     _loadQuestions();
     _loadUserData();
@@ -290,8 +329,11 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   void _startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       setState(() {
+        // Read from the clock, not counted down: time spent away from this
+        // screen is exam time too. When none is left — also when the screen
+        // opens after the time is over — the exam is submitted as before.
         if (_remainingSeconds > 0) {
-          _remainingSeconds--;
+          _remainingSeconds = _secondsLeftNow();
         } else {
           _timer?.cancel();
           _submitExam();

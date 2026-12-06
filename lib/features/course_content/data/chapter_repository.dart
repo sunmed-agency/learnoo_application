@@ -8,6 +8,7 @@ import '../../../core/offline/offline_first_repository.dart';
 import '../../../core/local/hive_boxes.dart';
 import '../../../core/local/hive_service.dart';
 import '../../../core/local/models/pending_action.dart';
+import '../../../core/services/chapter_watch_rules.dart';
 import '../../../core/services/offline_view_service.dart';
 import '../../../core/services/server_watch_session.dart';
 
@@ -199,10 +200,14 @@ class ChapterRepository with OfflineFirstRepository {
   /// redeems a code gets it, not only the lesson screen.
   Future<void> _discardViewsResetBy(String itemType, int itemId) async {
     final views = OfflineViewService();
+    // The server's count kept for offline playback starts again as well.
+    final rules = ChapterWatchRulesStore();
     if (itemType == 'chapter') {
       await views.discardViewsAfterActivation('$itemId');
+      await rules.resetCount('$itemId');
     } else if (itemType == 'course') {
       await views.discardViewsAfterCourseActivation('$itemId');
+      await rules.resetCountsForCourse('$itemId');
     }
   }
 

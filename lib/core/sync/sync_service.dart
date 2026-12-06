@@ -169,7 +169,9 @@ class SyncService extends ChangeNotifier {
     int removed = 0;
 
     for (final action in actions) {
-      if (!action.shouldRetry(maxRetries: 5)) {
+      // Only what was given up on; an action waiting for its next attempt
+      // (and a view, which is never given up on) stays.
+      if (action.hasGivenUp(maxRetries: 5)) {
         await _queue.dequeue(action.id);
         removed++;
       }

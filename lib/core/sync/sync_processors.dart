@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../local/models/pending_action.dart';
 import '../network/api_constants.dart';
+import '../services/chapter_watch_rules.dart';
 import '../session/session_manager.dart';
 import 'sync_service.dart';
 
@@ -223,17 +224,65 @@ class SyncProcessors {
       ).timeout(const Duration(seconds: 20));
 
       debugPrint('[SyncProcessors] Sent chapter view sync for chapter $chapterId -> status: ${response.statusCode}');
-      return isFinalViewResponse(response.statusCode);
+      final done = isFinalViewResponse(response.statusCode);
+      if (done) {
+        await _rememberServerCount('$chapterId', response);
+      }
+      return done;
     } catch (e) {
       debugPrint('[SyncProcessors] Error syncing chapter view for $chapterId: $e');
       throw Exception('Failed to record chapter view: $e');
     }
   }
 
+  /// A queued view that leaves the queue stops counting on this device, so
+  /// the server's count kept here must take it over — otherwise a downloaded
+  /// lesson played offline got the view back the moment it was delivered.
+  static Future<void> _rememberServerCount(
+    String chapterId,
+    http.Response response,
+  ) async {
+    try {
+      final store = ChapterWatchRulesStore();
+      Object? body;
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {}
+      int? number(Object? value) =>
+          value is num ? value.toInt() : int.tryParse('${value ?? ''}');
+
+      final recorded = response.statusCode >= 200 && response.statusCode < 300;
+      if (recorded) {
+        // The chapter resource: `data.attributes.current_user_views`.
+        final resource = body is Map ? body['data'] : null;
+        final attributes = resource is Map ? resource['attributes'] : null;
+        final count = attributes is Map
+            ? number(attributes['current_user_views'])
+            : null;
+        final limit = attributes is Map ? number(attributes['max_views']) : null;
+        if (count != null) {
+          await store.remember(chapterId, count: count, limit: limit);
+        } else {
+          await store.addCountedView(chapterId);
+        }
+        return;
+      }
+      // Refused: a 403 carries the count and the limit that refused it.
+      if (body is Map) {
+        final count = number(body['current_views']);
+        final limit = number(body['max_views']);
+        if (count != null || limit != null) {
+          await store.remember(chapterId, count: count, limit: limit);
+        }
+      }
+    } catch (e) {
+      debugPrint('[SyncProcessors] Could not keep the server view count: $e');
+    }
+  }
+
   /// Whether a queued view is done with after this answer: recorded (2xx) or
   /// refused for good (4xx other than an expired session, a timeout or a rate
   /// limit, which may succeed later).
-  @visibleForTesting
   static bool isFinalViewResponse(int statusCode) {
     if (statusCode >= 200 && statusCode < 300) return true;
     if (statusCode == 401 || statusCode == 408 || statusCode == 429) return false;

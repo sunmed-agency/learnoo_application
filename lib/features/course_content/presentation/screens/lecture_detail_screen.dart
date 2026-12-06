@@ -29,7 +29,8 @@ import '../../../../core/services/download_service.dart';
 import '../../../../core/services/offline_view_service.dart';
 import '../../../../core/sync/sync_service.dart';
 import '../../../../core/services/chapter_audio_watermark_service.dart';
-import '../../../../core/services/video_watch_tracker.dart';
+import '../../../../core/sync/sync_processors.dart';
+import '../../../../core/services/chapter_watch_rules.dart';
 import '../../../../core/services/server_watch_session.dart';
 import '../../../../core/services/better_player_watch_playback.dart';
 import '../widgets/view_meter_overlay.dart';
@@ -677,13 +678,18 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _videoHandler.controller;
   get _videoController => _videoHandler.videoPlayerController;
 
-  /// Older on-device counting: only for a downloaded copy played offline, or
-  /// when the server's watch endpoints cannot be reached.
-  VideoWatchTracker? _watchTracker;
-
-  /// Online counting, as on the website: the app reports watching and the
-  /// server decides when a view counts (see [ServerWatchSession]).
+  /// Counting, as on the website: the app reports watching and the server
+  /// decides when a view counts (see [ServerWatchSession]). A downloaded copy
+  /// played offline, or an opening whose watch state did not load, runs the
+  /// same session against this device instead ([_watchIsLocal]).
   ServerWatchSession? _serverWatch;
+
+  /// [_serverWatch] is answered by this device ([LocalWatchBackend]), not by
+  /// the server.
+  bool _watchIsLocal = false;
+
+  /// The server's last word on each lesson's views, for offline playback.
+  final _watchRules = ChapterWatchRulesStore();
 
   /// Resolves to whether [_serverWatch] loaded its state from the server.
   Future<bool>? _serverWatchReady;
@@ -713,21 +719,13 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   String _phoneNumber = '';
 
   int _lastSavedWatchedSeconds = -1;
-  bool _viewCountApiCalled = false;
-
-  /// One view per visit to this screen, whatever happens to the player.
-  ///
-  /// `_viewCountApiCalled` is cleared whenever the player is rebuilt — a
-  /// retry, the fallback to another source URL, or a mid-stream recovery — so
-  /// a single sitting could be counted more than once and burn through the
-  /// student's views. This one is only ever set, never reset, for the life of
-  /// the screen.
-  bool _viewCountedThisSession = false;
 
   /// Identifies this opening of the lesson to the server, which counts each
   /// key once: the same opening re-sent (a timeout, the offline queue) can
-  /// never cost a second view.
-  final String _viewKey = OfflineViewService.newViewKey();
+  /// never cost a second view. A reload of the lesson (after an activation
+  /// code) is a new opening and takes a new key — with the old one the
+  /// server, which had already counted it, would give the next view free.
+  String _viewKey = OfflineViewService.newViewKey();
 
   bool _isLoadingChapter = true;
   bool _isLoadingDiscussions = false;
@@ -1033,7 +1031,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    _watchTracker?.onAppLifecycleStateChanged(state);
 
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
@@ -1085,6 +1082,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           // The server's limit as it is: 0 means the lesson has none.
           _maxViews = normalizedMaxViews(limit);
         });
+        unawaited(_rememberServerRules(count: count, limit: limit));
       },
       onDenied: _onServerWatchDenied,
     );
@@ -1093,6 +1091,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       if (!ok) {
         debugPrint(
           '[LectureDetail] watch-state unavailable; using on-device counting',
+        );
+      } else if (session.tracked) {
+        unawaited(
+          _rememberServerRules(
+            count: session.count,
+            limit: session.limit,
+            thresholdSeconds: session.thresholdSeconds,
+            percent: session.percent,
+          ),
         );
       }
       return ok;
@@ -1139,69 +1146,95 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     });
   }
 
-  void _initViewTracker() {
-    _watchTracker?.dispose();
-    _watchTracker = VideoWatchTracker(
-      chapterId: widget.chapterId,
-      viewByMinute: _viewByMinute,
-      onThresholdReached: () async => await _onViewThresholdReached(),
-    );
+  /// Counts this opening's view without the server's watch endpoints — a
+  /// downloaded lesson played offline, or an opening whose watch state did
+  /// not load — by the same rule as everywhere else: the server's counting
+  /// point, the question before a view is spent, one view per opening.
+  ///
+  /// [enforceLimit] is for offline playback, where this device is the only
+  /// judge. Online the server refuses the view itself when none is left.
+  Future<void> _attachLocalWatch(
+    BetterPlayerController controller, {
+    required int count,
+    required int limit,
+    required bool enforceLimit,
+  }) async {
+    if (_serverWatch == null || !_watchIsLocal) {
+      ChapterWatchRules? rules;
+      var percent = ChapterWatchRulesStore.defaultPercent;
+      try {
+        rules = await _watchRules.read(widget.chapterId);
+        percent = await _watchRules.percent();
+      } catch (e) {
+        debugPrint('[LectureDetail] Watch rules unavailable: $e');
+      }
+      if (!mounted || !identical(_betterPlayerController, controller)) return;
+      final thresholdSeconds = localThresholdSeconds(
+        cachedThreshold: rules?.thresholdSeconds,
+        viewByMinute: _viewByMinute,
+        durationSeconds: _videoHandler.totalDuration.inSeconds,
+        percent: percent,
+      );
+      final backend = LocalWatchBackend(
+        count: count,
+        limit: limit,
+        thresholdSeconds: thresholdSeconds,
+        enforceLimit: enforceLimit,
+        recordView: () => _isOfflineMode
+            ? _recordOfflineView(thresholdSeconds)
+            : _recordViewOnServer(),
+      );
+      final session = ServerWatchSession(
+        loadState: backend.loadState,
+        sendHeartbeat: backend.heartbeat,
+        onViews: (count, _) {
+          if (mounted) setState(() => _currentViews = count);
+        },
+        onDenied: _onServerWatchDenied,
+      );
+      _serverWatch?.dispose();
+      _serverWatch = session;
+      _watchIsLocal = true;
+      _serverWatchReady = Future.value(true);
+      await session.load();
+      if (!mounted || !identical(_betterPlayerController, controller)) return;
+      // The view meter appears now that there is a session to show.
+      setState(() {});
+      debugPrint(
+        '[LectureDetail] Counting on this device: point ${thresholdSeconds}s, '
+        'views $count/$limit',
+      );
+    }
+    final session = _serverWatch!;
+    if (enforceLimit && session.viewsExhausted) {
+      _onServerWatchDenied('view_limit_reached', null);
+      return;
+    }
+    session.attach(BetterPlayerWatchPlayback(controller));
   }
 
-  Future<void> _onViewThresholdReached() async {
-    debugPrint(
-      '[LectureDetail] _onViewThresholdReached() - _viewCountApiCalled=$_viewCountApiCalled, _isOfflineMode=$_isOfflineMode',
+  /// A downloaded lesson reached its counting point with no server to tell:
+  /// the view is queued under this opening's key and counts here until the
+  /// queue delivers it.
+  Future<LocalViewResult> _recordOfflineView(int thresholdSeconds) async {
+    await _ensureOfflineViewInitialized();
+    await _offlineViewService.incrementOfflineView(
+      widget.chapterId,
+      watchedMinutes: (thresholdSeconds / 60).ceil(),
+      viewKey: _viewKey,
+      courseId: widget.courseId,
     );
-    if (_viewCountApiCalled || _viewCountedThisSession) return;
-    _viewCountApiCalled = true;
-    _viewCountedThisSession = true;
+    await _encryptedVideoService.incrementViewCount(
+      '${widget.courseId}_${widget.chapterId}',
+    );
+    return const LocalViewResult.counted();
+  }
 
-    final chapterIdString = widget.chapterId;
-    final chapterId = int.tryParse(chapterIdString);
-
-    if (_isOfflineMode) {
-      debugPrint(
-        '[LectureDetail] Offline mode - incrementing local view count',
-      );
-      final watchedMinutes = (_watchTracker?.watchedSeconds ?? 0) ~/ 60;
-      await _offlineViewService.incrementOfflineView(
-        chapterIdString,
-        watchedMinutes: watchedMinutes > 0 ? watchedMinutes : _viewByMinute,
-        viewKey: _viewKey,
-        courseId: widget.courseId,
-      );
-
-      final videoId = '${widget.courseId}_${widget.chapterId}';
-      await _encryptedVideoService.incrementViewCount(videoId);
-
-      final offlineViews = await _offlineViewService.getOfflineViews(
-        chapterIdString,
-      );
-      final downloadedVideo = _encryptedVideoService.getDownloadedVideo(
-        videoId,
-      );
-      final totalViews = downloadedVideo?.currentViews ?? offlineViews;
-
-      debugPrint(
-        '[LectureDetail] Offline view incremented. Total: $totalViews, Max: $_maxViews',
-      );
-
-      if (mounted) {
-        setState(() {
-          _currentViews = totalViews;
-        });
-        await _checkAndEnforceViewLimit(totalViews);
-      }
-      return;
-    }
-
-    if (chapterId == null) {
-      debugPrint(
-        '[LectureDetail] Error: Failed to parse chapterId: $chapterIdString',
-      );
-      _viewCountApiCalled = false;
-      return;
-    }
+  /// The watch endpoints did not answer, so the view goes to
+  /// `POST /chapter/{id}/view` under this opening's key.
+  Future<LocalViewResult> _recordViewOnServer() async {
+    final chapterId = int.tryParse(widget.chapterId);
+    if (chapterId == null) return const LocalViewResult.counted();
 
     final result = await _chapterRepository.incrementViewCount(
       chapterId: chapterId,
@@ -1209,29 +1242,31 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     );
 
     if (result['success'] == true) {
-      // The server recorded the view. If the student already left the
-      // screen there is nothing to update — the view must not also be
-      // queued, or it would be sent and counted a second time.
-      if (!mounted) return;
-      debugPrint(
-        '[LectureDetail] Successfully incremented view count. New views: ${result['current_views']}',
-      );
-      final newViewCount = (result['current_views'] as int?) ?? _currentViews + 1;
-      setState(() {
-        _currentViews = newViewCount;
-      });
-      await _checkAndEnforceViewLimit(newViewCount);
-      return;
+      // The server recorded the view: it must not also be queued, or it
+      // would be sent a second time.
+      final count = result['current_views'] as int?;
+      try {
+        if (count != null) {
+          await _watchRules.remember(widget.chapterId, count: count);
+        } else {
+          await _watchRules.addCountedView(widget.chapterId);
+        }
+      } catch (_) {}
+      return LocalViewResult.counted(count: count);
     }
 
-    if (result['retryable'] != true) {
+    final status = result['statusCode'] as int?;
+    if (status != null && SyncProcessors.isFinalViewResponse(status)) {
       // The server answered and refused (e.g. the limit was reached on
-      // another device). Like the website: nothing is queued, the lecture in
-      // progress keeps playing, and the next opening gets the server's lock.
+      // another device): nothing is queued and the lesson stops, as it does
+      // when the server refuses a watch report.
       debugPrint(
         '[LectureDetail] View refused by the server: ${result['message']}',
       );
-      return;
+      return LocalViewResult.denied(
+        state: result['watch_access_state']?.toString(),
+        message: result['message']?.toString(),
+      );
     }
 
     // No answer, or the server failed: the view may or may not have been
@@ -1240,68 +1275,34 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     debugPrint(
       '[LectureDetail] View not confirmed (${result['message']}); queued for retry',
     );
+    await _ensureOfflineViewInitialized();
     await _offlineViewService.incrementOfflineView(
-      chapterIdString,
+      widget.chapterId,
       viewKey: _viewKey,
       courseId: widget.courseId,
     );
+    return const LocalViewResult.counted();
   }
 
-  Future<void> _checkAndEnforceViewLimit(int totalViews) async {
-    debugPrint(
-      '[LectureDetail] _checkAndEnforceViewLimit: totalViews=$totalViews, maxViews=$_maxViews',
-    );
-
-    if (totalViews < _maxViews || _maxViews <= 0) return;
-
-    debugPrint(
-      '[LectureDetail] View limit reached ($totalViews >= $_maxViews).',
-    );
-
-    // The view that just pushed the count to the limit is the one playing right
-    // now, and the student already spent it — cutting them off mid-lecture (the
-    // threshold is reached near the end) takes a view and gives nothing back.
-    // So the lecture plays to the end; the limit applies the next time the
-    // chapter is opened, which the access check on load enforces.
-    if (_viewCountedThisSession) {
-      debugPrint(
-        '[LectureDetail] Last view spent on the session in progress; '
-        'letting it finish and locking on the next open.',
+  /// Keeps what the server said about this lesson's views, for the times it
+  /// is played without the server.
+  Future<void> _rememberServerRules({
+    int? count,
+    int? limit,
+    int? thresholdSeconds,
+    int? percent,
+  }) async {
+    try {
+      await _watchRules.remember(
+        widget.chapterId,
+        count: count,
+        limit: limit,
+        thresholdSeconds: thresholdSeconds,
+        courseId: widget.courseId,
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('course.last_view_in_progress'.tr()),
-            backgroundColor: const Color(0xFFF2994A),
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-      return;
-    }
-
-    _betterPlayerController?.pause();
-
-    final videoId = '${widget.courseId}_${widget.chapterId}';
-    await _encryptedVideoService.deleteDownloadedVideo(videoId);
-    debugPrint(
-      '[LectureDetail] Deleted downloaded video due to exhausted views',
-    );
-
-    setState(() {
-      _canWatch = false;
-      _lockedByDeviceViews = true;
-      _errorMessage = 'course.maximum_views_reached'.tr();
-    });
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('course.maximum_views_reached'.tr()),
-          backgroundColor: const Color(0xFFFF4B4B),
-          duration: const Duration(seconds: 5),
-        ),
-      );
+      if (percent != null) await _watchRules.rememberPercent(percent);
+    } catch (e) {
+      debugPrint('[LectureDetail] Could not keep the watch rules: $e');
     }
   }
 
@@ -1316,7 +1317,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _videoHandler.onCompleted = null;
 
     _saveProgressOnExit();
-    _watchTracker?.dispose();
     // Before the player goes: the last report reads its position.
     _serverWatch?.dispose();
     _audioWatermarkService?.dispose();
@@ -1993,6 +1993,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _serverWatch?.dispose();
     _serverWatch = null;
     _serverWatchReady = null;
+    _watchIsLocal = false;
+    _viewKey = OfflineViewService.newViewKey();
     try {
       final result = await _chapterRepository.getChapterById(widget.chapterId);
       if (result['success'] && mounted) {
@@ -2012,6 +2014,12 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           apiMaxViews,
         );
         final totalViews = apiCurrentViews + offlineViews;
+        // Only the server's own answer is kept, never a cached copy of it.
+        if (result['fromCache'] != true) {
+          unawaited(
+            _rememberServerRules(count: apiCurrentViews, limit: apiMaxViews),
+          );
+        }
 
         setState(() {
           // Fresh server data replaces any earlier error, e.g. the
@@ -2118,7 +2126,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
             (!_isLocked || _canWatch) && _videoUrl.isNotEmpty;
 
         if (shouldInitVideo) _startServerWatch();
-        _initViewTracker();
         setState(() {
           _isLoadingChapter = false;
           if (shouldInitVideo) _isVideoLoading = true;
@@ -2141,6 +2148,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           if (currentViewsFromError != null)
             _currentViews = currentViewsFromError;
         });
+        // A refusal that names the count and the limit is the server's word
+        // on them too.
+        if (maxViewsFromError != null && currentViewsFromError != null) {
+          unawaited(
+            _rememberServerRules(
+              count: currentViewsFromError,
+              limit: maxViewsFromError,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -2267,7 +2284,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       }
 
       if (!_isOfflineMode && _betterPlayerController != null) {
-        final serverCounts = await (_serverWatchReady ?? Future.value(false));
+        // A session already answered by this device stays with it: this
+        // player is a rebuild inside the same opening.
+        final serverCounts =
+            !_watchIsLocal &&
+            await (_serverWatchReady ?? Future.value(false));
         if (!mounted || _betterPlayerController == null) return;
         // No view left: close the lesson before it plays, instead of letting
         // the part before the point run and waiting for the server to refuse
@@ -2307,10 +2328,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
           }
         }
         if (serverCounts) {
-          // The server counts the view; the on-device tracker must not also
-          // send the older one-shot view.
-          _watchTracker?.dispose();
-          _watchTracker = null;
           _serverWatch!.attach(
             BetterPlayerWatchPlayback(_betterPlayerController!),
           );
@@ -2319,10 +2336,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
             if (_serverWatch!.offerResume()) _revealControls();
           }
         } else {
-          if (_watchTracker == null) {
-            _initViewTracker();
-          }
-          _watchTracker?.attach(_betterPlayerController!);
+          // The watch endpoints did not answer. The server sent the lesson,
+          // so it may be watched; the view is sent to it directly at the
+          // same point, and the server refuses it there if none is left.
+          await _attachLocalWatch(
+            controller,
+            count: _currentViews,
+            limit: _maxViews,
+            enforceLimit: false,
+          );
         }
       }
 
@@ -2529,7 +2551,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     }
 
     _videoHandler.setRetrying(true);
-    _viewCountApiCalled = false;
     // The student asked for it: the stall recoveries start counting again.
     _playbackRecoveries = 0;
 
@@ -2588,6 +2609,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
     await _encryptedVideoService.loadDownloadedVideos();
     await _ensureOfflineViewInitialized();
+    // With a connection, the views this device holds reach the server (and
+    // its count comes back) before the lesson is judged.
+    await _deliverQueuedViews();
+    if (!mounted) return;
     final videoId = '${widget.courseId}_${widget.chapterId}';
     final downloadedVideo = _encryptedVideoService.getDownloadedVideo(videoId);
 
@@ -2595,13 +2620,25 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       widget.chapterId,
     );
     final downloadedViews = downloadedVideo?.currentViews ?? 0;
-    final totalOfflineViews = downloadedViews > offlineServiceViews
-        ? downloadedViews
-        : offlineServiceViews;
-    final maxViews = downloadedVideo?.maxViews ?? _maxViews;
+    ChapterWatchRules? rules;
+    try {
+      rules = await _watchRules.read(widget.chapterId);
+    } catch (e) {
+      debugPrint('[LectureDetail] Watch rules unavailable: $e');
+    }
+    // The server's last count plus the views still queued here; the numbers
+    // saved with the download only when the server's were never kept.
+    final offlineState = offlineViewState(
+      rules: rules,
+      queuedViews: offlineServiceViews,
+      downloadedViews: downloadedViews,
+      downloadedLimit: downloadedVideo?.maxViews ?? _maxViews,
+    );
+    final totalOfflineViews = offlineState.used;
+    final maxViews = offlineState.limit;
 
     debugPrint(
-      '[LectureDetail] _initializeOfflineVideo - Downloaded views: $downloadedViews, Offline service views: $offlineServiceViews, Total: $totalOfflineViews, Max: $maxViews',
+      '[LectureDetail] _initializeOfflineVideo - Downloaded views: $downloadedViews, Offline service views: $offlineServiceViews, Rules: $rules, Total: $totalOfflineViews, Max: $maxViews',
     );
 
     if (totalOfflineViews >= maxViews && maxViews > 0) {
@@ -2718,14 +2755,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       }
 
       if (_betterPlayerController != null) {
-        if (_watchTracker == null) {
-          // Without this the threshold stayed 0, which charges a view the
-          // moment a downloaded lecture starts playing.
-          _viewByMinute =
-              _chapterRepository.cachedViewByMinute(widget.chapterId) ?? 0;
-          _initViewTracker();
-        }
-        _watchTracker?.attach(_betterPlayerController!);
+        // The lesson's own minute as last loaded online; the counting point
+        // the server last named for it comes first (see [_attachLocalWatch]).
+        _viewByMinute =
+            _chapterRepository.cachedViewByMinute(widget.chapterId) ?? 0;
+        await _attachLocalWatch(
+          _betterPlayerController!,
+          count: totalOfflineViews,
+          limit: maxViews,
+          enforceLimit: true,
+        );
       }
 
       if (_audioWatermarkService != null &&
@@ -2735,8 +2774,6 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         _audioWatermarkService!.start(_betterPlayerController!);
       }
 
-      _viewCountApiCalled = false;
-      _watchTracker?.reset();
       _lastPosition = _videoHandler.currentPosition;
     } catch (e) {
       debugPrint('Error initializing offline video: $e');

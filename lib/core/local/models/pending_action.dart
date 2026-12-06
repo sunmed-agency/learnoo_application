@@ -84,15 +84,34 @@ class PendingAction {
     );
   }
 
+  /// The longest wait between two attempts: 2^9 s, about eight and a half
+  /// minutes.
+  static const int maxBackoffShift = 9;
+
+  /// A view the student spent is never given up on: dropped after a few
+  /// failures it stayed in the queue for ever, counted on this device and
+  /// never sent, or would have to be thrown away, which gives the view back.
+  bool get neverGivenUp => type == PendingActionTypes.chapterView;
+
+  /// The action failed [maxRetries] times and will not be tried again.
+  bool hasGivenUp({int maxRetries = 5}) =>
+      !neverGivenUp && retryCount >= maxRetries;
+
   /// Check if action should be retried based on exponential backoff
-  bool shouldRetry({int maxRetries = 5}) {
-    if (retryCount >= maxRetries) return false;
+  bool shouldRetry({int maxRetries = 5, int? nowMs}) {
+    if (hasGivenUp(maxRetries: maxRetries)) return false;
 
     if (lastAttemptAt == null) return true;
 
-    // Exponential backoff: 2^retryCount * 1000ms (1s, 2s, 4s, 8s, 16s)
-    final backoffMs = (1 << retryCount) * 1000;
-    final timeSinceLastAttempt = DateTime.now().millisecondsSinceEpoch - lastAttemptAt!;
+    // Exponential backoff: 2^retryCount * 1000ms (1s, 2s, 4s, 8s, 16s, ...)
+    final shift = retryCount < maxBackoffShift ? retryCount : maxBackoffShift;
+    final backoffMs = (1 << shift) * 1000;
+    final timeSinceLastAttempt =
+        (nowMs ?? DateTime.now().millisecondsSinceEpoch) - lastAttemptAt!;
+
+    // The device's clock was moved back: waiting for it to catch up could
+    // hold the action for as long as the clock was moved.
+    if (timeSinceLastAttempt < 0) return true;
 
     return timeSinceLastAttempt >= backoffMs;
   }

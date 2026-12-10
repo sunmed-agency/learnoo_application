@@ -195,6 +195,7 @@ class ServerWatchSession extends ChangeNotifier {
     _percent = _int(data['percent']) ?? 0;
     _resumeSeconds = _int(data['resume_seconds']) ?? 0;
     _accessState = data['watch_access_state']?.toString();
+    _carriesOn = data['carries_on'] == true;
     _readViews(data['views']);
     _ready = true;
     _notify();
@@ -325,8 +326,19 @@ class ServerWatchSession extends ChangeNotifier {
 
   /// Continuing from the saved place counts a view at once: it is at or past
   /// the counting point (the website's `resumeCounts`).
+  ///
+  /// Not when the server says this opening carries on the last one (reopened
+  /// on the same device within 10 minutes): its view is already this one.
   bool get resumeCounts =>
-      _thresholdSeconds > 0 && _resumeSeconds >= _thresholdSeconds;
+      !_carriesOn &&
+      _thresholdSeconds > 0 &&
+      _resumeSeconds >= _thresholdSeconds;
+
+  bool _carriesOn = false;
+
+  /// Reopened on the same device within 10 minutes of an opening that took a
+  /// view: the server carries that opening on, so no new view is counted.
+  bool get carriesOn => _carriesOn;
 
   /// Opens the resume question when the saved place is worth it, at most
   /// once per opening and never after this opening counted a view. Call it

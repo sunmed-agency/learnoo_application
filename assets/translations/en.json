@@ -1482,5 +1482,12 @@
   "update_store_open_failed": "Could not open the store. Please open it and update the app manually.",
   "maintenance_title": "Under maintenance",
   "maintenance_message": "We are improving the service and will be back shortly. Thank you for your patience.",
-  "maintenance_retry": "Try again"
+  "maintenance_retry": "Try again",
+  "countdown": {
+    "days": "days",
+    "hours": "hrs",
+    "minutes": "min",
+    "seconds": "sec",
+    "label": "Time remaining"
+  }
 }

@@ -6,6 +6,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart' as intl;
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/app_config_service.dart';
+import '../../../../core/widgets/countdown_tiles.dart';
 import '../../data/live_room_repository.dart';
 import '../../data/models/live_room.dart';
 
@@ -1015,6 +1017,18 @@ class _LiveHomeCardState extends State<LiveHomeCard> {
                 children: [
                   Icon(isLive ? Icons.sensors : Icons.timer_outlined, size: 16),
                   const SizedBox(width: 8),
+                  if (!isLive &&
+                      AppConfigService().config.feature('countdown_tiles'))
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: CountdownTiles(
+                          remaining: left ?? Duration.zero,
+                          compact: true,
+                        ),
+                      ),
+                    )
+                  else
                   Flexible(
                     child: Text(
                       isLive

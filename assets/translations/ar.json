@@ -1542,5 +1542,12 @@
   "update_store_open_failed": "تعذّر فتح المتجر. يرجى فتحه وتحديث التطبيق يدويًا.",
   "maintenance_title": "التطبيق تحت الصيانة",
   "maintenance_message": "نعمل حاليًا على تحسين الخدمة وسنعود خلال وقت قصير. نشكركم على تفهّمكم.",
-  "maintenance_retry": "إعادة المحاولة"
+  "maintenance_retry": "إعادة المحاولة",
+  "countdown": {
+    "days": "يوم",
+    "hours": "ساعة",
+    "minutes": "دقيقة",
+    "seconds": "ثانية",
+    "label": "الوقت المتبقي"
+  }
 }

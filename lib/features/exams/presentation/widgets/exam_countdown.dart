@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/services/app_config_service.dart';
+import '../../../../core/widgets/countdown_tiles.dart';
+
 /// Formats the time left until an exam opens, exactly like the website's
 /// `useCountdown` (`src/hooks/useCountdown.ts`):
 ///
@@ -130,7 +133,45 @@ class _ExamCountdownState extends State<ExamCountdown> {
     );
     final builder = widget.countdownBuilder;
     if (builder != null) return builder(context, formatted);
+    // The platform's tiles, unless the server turned them off.
+    if (AppConfigService().config.feature('countdown_tiles')) {
+      return ExamCountdownTiles(remaining: _remaining);
+    }
     return ExamCountdownPill(formatted: formatted);
+  }
+}
+
+/// The upcoming-exam action as the platform draws it now: a pulsing timer
+/// and the time left in tiles, taking the Start button's place.
+class ExamCountdownTiles extends StatelessWidget {
+  const ExamCountdownTiles({super.key, required this.remaining});
+
+  final Duration remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8F9FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8FF)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.timer_outlined, size: 18, color: Color(0xFFE8766A)),
+          const SizedBox(width: 10),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: CountdownTiles(remaining: remaining),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

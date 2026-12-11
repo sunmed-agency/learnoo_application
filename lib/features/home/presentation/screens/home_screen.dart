@@ -82,7 +82,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _facultyName = 'common.loading'.tr();
   String? _userImageUrl;
   List<String> _centers = [];
-  
+
   // User hierarchy data for filtering
   String? _userUniversityId;
   String? _userFacultyId;
@@ -119,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = attributes['title']?.toString() ?? 'common.course'.tr();
     final thumbnail =
         readMediaUrl(attributes, const ['thumbnail', 'image', 'cover_image']) ??
-            '';
+        '';
     final price = attributes['price']?.toString() ?? '0';
     final description = attributes['description']?.toString() ?? '';
 
@@ -281,7 +281,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       posts.sort(
-          (a, b) => b.attributes.createdAt.compareTo(a.attributes.createdAt));
+        (a, b) => b.attributes.createdAt.compareTo(a.attributes.createdAt),
+      );
 
       setState(() {
         _latestPosts = posts
@@ -377,8 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ];
           // An exam attached to no course at all is hidden, like on the web.
           return ids.isNotEmpty && _scope.isAnyEnrolled(ids);
-        }).toList()
-          ..sort((a, b) => b.startTime.compareTo(a.startTime));
+        }).toList()..sort((a, b) => b.startTime.compareTo(a.startTime));
 
         setState(() {
           _latestExams = upcoming
@@ -407,8 +407,10 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _libraries = _scope.isLoaded
               ? published
-                  .where((item) => _scope.isAnyEnrolled(libraryCourseIds(item)))
-                  .toList()
+                    .where(
+                      (item) => _scope.isAnyEnrolled(libraryCourseIds(item)),
+                    )
+                    .toList()
               : published;
           _isLibrariesLoading = false;
         });
@@ -446,31 +448,32 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _isSubjectsLoading = true);
     try {
       final departmentsResult = await _departmentRepository.getDepartments();
-      
+
       if (departmentsResult['success'] && mounted) {
         final allDepartments = departmentsResult['data'] ?? [];
-        
+
         // Store unfiltered list for nested navigation
         _allDepartments = allDepartments;
-        
+
         // Filter departments by user's faculty
         List<dynamic> filteredSubjects = allDepartments;
         if (_userFacultyId != null && _userFacultyId!.isNotEmpty) {
           filteredSubjects = allDepartments.where((dept) {
             final attributes = dept['attributes'] ?? {};
-            
+
             // Check parent_id (direct children of faculty)
             final parentId = attributes['parent_id']?.toString();
             if (parentId == _userFacultyId) return true;
-            
+
             // Check parent.data.id (nested parent structure)
-            final parentDataId = attributes['parent']?['data']?['id']?.toString();
+            final parentDataId = attributes['parent']?['data']?['id']
+                ?.toString();
             if (parentDataId == _userFacultyId) return true;
-            
+
             return false;
           }).toList();
         }
-        
+
         setState(() {
           _subjects = filteredSubjects;
           _isSubjectsLoading = false;
@@ -536,7 +539,8 @@ class _HomeScreenState extends State<HomeScreen> {
             .toList();
 
         // Extract user hierarchy IDs for filtering
-        final universityId = attributes['university']?['data']?['id']?.toString();
+        final universityId = attributes['university']?['data']?['id']
+            ?.toString();
         final facultyId = attributes['faculty']?['data']?['id']?.toString();
         final centerIds = centersData
             .map((c) => c['id']?.toString())
@@ -763,144 +767,144 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (block) {
       case HomeBlock.continueWatching:
         return [
-            FeatureVisibility(
-              featureKey: 'feature_continue_watching',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSectionHeader('home.continue_watching'.tr()),
-                  const SizedBox(height: 20),
-                  _buildContinueWatching(),
-                  const SizedBox(height: 32),
-                ],
-              ),
+          FeatureVisibility(
+            featureKey: 'feature_continue_watching',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSectionHeader('home.continue_watching'.tr()),
+                const SizedBox(height: 20),
+                _buildContinueWatching(),
+                const SizedBox(height: 32),
+              ],
             ),
+          ),
         ];
       case HomeBlock.subjects:
         return [
-            _buildSectionHeaderWithAction(
-              'home.my_subjects'.tr(),
-              'home.view_all'.tr(),
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const CategoryTreeScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            _buildSubjectsList(),
-            const SizedBox(height: 32),
+          _buildSectionHeaderWithAction(
+            'home.my_subjects'.tr(),
+            'home.view_all'.tr(),
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CategoryTreeScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+          _buildSubjectsList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.courses:
         return [
-            _buildSectionHeader('home.my_courses_title'.tr()),
-            const SizedBox(height: 20),
-            _buildCoursesList(),
-            const SizedBox(height: 32),
+          _buildSectionHeader('home.my_courses_title'.tr()),
+          const SizedBox(height: 20),
+          _buildCoursesList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.latestPosts:
         return [
-            _buildSectionHeaderWithAction(
-              'home.latest_posts'.tr(),
-              'home.view_all'.tr(),
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const CommunityScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            _buildLatestPostsList(),
-            const SizedBox(height: 32),
+          _buildSectionHeaderWithAction(
+            'home.latest_posts'.tr(),
+            'home.view_all'.tr(),
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CommunityScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+          _buildLatestPostsList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.latestExams:
         return [
-            _buildSectionHeaderWithAction(
-              'home.newest_exams'.tr(),
-              'home.view_all'.tr(),
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const ExamsListScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            _buildNewestExamsList(),
-            const SizedBox(height: 32),
+          _buildSectionHeaderWithAction(
+            'home.newest_exams'.tr(),
+            'home.view_all'.tr(),
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const ExamsListScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+          _buildNewestExamsList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.liveClasses:
         return [
-            _buildSectionHeader('home.upcoming_live_classes'.tr()),
-            const SizedBox(height: 20),
-            _buildLiveClassesList(),
-            const SizedBox(height: 32),
+          _buildSectionHeader('home.upcoming_live_classes'.tr()),
+          const SizedBox(height: 20),
+          _buildLiveClassesList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.notes:
         return [
-            _buildSectionHeaderWithAction(
-              'home.new_notes'.tr(),
-              'home.view_all'.tr(),
-              () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const SummariesListScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 20),
-            _buildNotesSummariesList(),
-            const SizedBox(height: 32),
+          _buildSectionHeaderWithAction(
+            'home.new_notes'.tr(),
+            'home.view_all'.tr(),
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const SummariesListScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+          _buildNotesSummariesList(),
+          const SizedBox(height: 32),
         ];
       case HomeBlock.libraries:
         return [
-            FeatureVisibility(
-              featureKey: 'feature_electronic_library',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSectionHeaderWithAction(
-                    'home.electronic_library'.tr(),
-                    'home.view_all'.tr(),
-                    () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              const ElectronicLibraryScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  _buildLibraryList(),
-                  const SizedBox(height: 32),
-                ],
-              ),
+          FeatureVisibility(
+            featureKey: 'feature_electronic_library',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSectionHeaderWithAction(
+                  'home.electronic_library'.tr(),
+                  'home.view_all'.tr(),
+                  () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const ElectronicLibraryScreen(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+                _buildLibraryList(),
+                const SizedBox(height: 32),
+              ],
             ),
+          ),
         ];
       case HomeBlock.schedules:
         return [
-            _buildSectionHeaderWithAction(
-              'schedules.title'.tr(),
-              'home.view_all'.tr(),
-              () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => const SchedulesScreen(),
-              )),
+          _buildSectionHeaderWithAction(
+            'schedules.title'.tr(),
+            'home.view_all'.tr(),
+            () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SchedulesScreen()),
             ),
-            const SizedBox(height: 20),
-            ScheduleList(key: _schedulesKey, limit: 3),
-            const SizedBox(height: 32),
+          ),
+          const SizedBox(height: 20),
+          ScheduleList(key: _schedulesKey, limit: 3),
+          const SizedBox(height: 32),
         ];
     }
   }
@@ -1274,10 +1278,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final attributes = item['attributes'] ?? {};
     final title = attributes['title']?.toString() ?? 'common.untitled'.tr();
     final description = attributes['description']?.toString() ?? '';
-    final thumbnail = resolveMediaUrl(
-          attributes['thumbnail'] ?? attributes['image'],
-        ) ??
-        '';
+    final thumbnail =
+        resolveMediaUrl(attributes['thumbnail'] ?? attributes['image']) ?? '';
 
     FaIconData iconData;
     Color iconColor;
@@ -1468,7 +1470,9 @@ class _HomeScreenState extends State<HomeScreen> {
         chosenPdf = rawAtts.first;
       }
       if (chosenPdf != null) {
-        final attAttrs = chosenPdf['attributes'] is Map ? chosenPdf['attributes'] as Map : chosenPdf;
+        final attAttrs = chosenPdf['attributes'] is Map
+            ? chosenPdf['attributes'] as Map
+            : chosenPdf;
         String pdfPath = attAttrs['path']?.toString() ?? '';
         final pdfName = attAttrs['name']?.toString() ?? title;
         if (pdfPath.isNotEmpty) {
@@ -1480,10 +1484,8 @@ class _HomeScreenState extends State<HomeScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => PdfReviewerScreen(
-                pdfUrl: pdfPath,
-                title: pdfName,
-              ),
+              builder: (context) =>
+                  PdfReviewerScreen(pdfUrl: pdfPath, title: pdfName),
             ),
           );
           return;
@@ -1578,13 +1580,44 @@ class _HomeScreenState extends State<HomeScreen> {
       return const SizedBox.shrink();
     }
 
-    // Show the first item (most recent) from the continue watching list
-    final progressItem = _continueWatchingList.first;
+    // Every recently watched lesson, newest first, like the platform's
+    // carousel; how many comes from the server (app config limits).
+    final items = _continueWatchingList
+        .take(AppConfigService().config.limit('continue_watching'))
+        .toList();
+    if (items.length == 1) return _continueWatchingItem(items.first);
+
+    final width = MediaQuery.sizeOf(context).width;
+    final cardWidth = (width * 0.84).clamp(260.0, 420.0);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      clipBehavior: Clip.none,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < items.length; i++)
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                end: i == items.length - 1 ? 0 : 12,
+              ),
+              child: SizedBox(
+                width: cardWidth,
+                child: _continueWatchingItem(items[i]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _continueWatchingItem(dynamic progressItem) {
     final attributes = progressItem['attributes'] ?? {};
     final chapterData = attributes['chapter']?['data'] ?? {};
     final chapterAttributes = chapterData['attributes'] ?? {};
 
-    final chapterTitle = chapterAttributes['title']?.toString() ?? 'common.chapter'.tr();
+    final chapterTitle =
+        chapterAttributes['title']?.toString() ?? 'common.chapter'.tr();
     final thumbnail = chapterAttributes['thumbnail']?.toString() ?? '';
     final duration = chapterAttributes['duration']?.toString() ?? '00:00';
     final progressSeconds =
@@ -1883,12 +1916,12 @@ class _HomeScreenState extends State<HomeScreen> {
       // Fallback: check flat parent_id format (API returns parent_id pointing to faculty)
       final parentId = attributes['parent_id']?.toString();
       final parentType = attributes['parent_type']?.toString();
-      
+
       // If parent_type is explicitly set, use it
       if (parentType != null) {
         return parentType == 'faculty';
       }
-      
+
       // If has parent_id but no parent_type, assume it's a faculty (root department)
       return parentId != null;
     }).toList();
@@ -2155,7 +2188,12 @@ class _HomeScreenState extends State<HomeScreen> {
   static const double _subjectThumbnailHeight = 130;
   static const double _subjectCardHeight = 222;
 
-  Widget _subjectStat(IconData icon, String value, {double iconSize = 13, double fontSize = 11}) {
+  Widget _subjectStat(
+    IconData icon,
+    String value, {
+    double iconSize = 13,
+    double fontSize = 11,
+  }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2178,9 +2216,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => CategoryTreeScreen(
-          initialSelectedId: subjectId,
-        ),
+        builder: (context) => CategoryTreeScreen(initialSelectedId: subjectId),
       ),
     );
   }
@@ -2216,7 +2252,9 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         children: _courses.map((course) {
           final attributes = course['attributes'] ?? {};
-          final title = attributes['title']?.toString() ?? 'category_tree.untitled_course'.tr();
+          final title =
+              attributes['title']?.toString() ??
+              'category_tree.untitled_course'.tr();
           final instructor =
               attributes['instructor']?['data']?['attributes']?['full_name']
                   ?.toString() ??
@@ -2423,81 +2461,99 @@ class _HomeScreenState extends State<HomeScreen> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: const Color(0xFFE5E7EB)),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              height: 48,
-              width: 48,
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(14),
+            // The post's first image, full width, like the platform.
+            if (attrs.images.isNotEmpty) ...[
+              CoverImage(
+                url: attrs.images.first,
+                title: title,
+                height: 170,
+                showTitle: false,
+                cacheWidth: 720,
+                icon: Icons.image_outlined,
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(
-                Icons.person_outline,
-                color: AppColors.primaryBlue,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: Color(0xFF1F2937),
-                    ),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 48,
+                  width: 48,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    authorName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF9CA3AF),
-                    ),
+                  child: const Icon(
+                    Icons.person_outline,
+                    color: AppColors.primaryBlue,
+                    size: 24,
                   ),
-                  const SizedBox(height: 8),
-                  Row(
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.chat_bubble_outline,
-                        size: 13,
-                        color: Color(0xFF9CA3AF),
-                      ),
-                      const SizedBox(width: 4),
                       Text(
-                        '${attrs.commentsCount}',
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: Color(0xFF1F2937),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        authorName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
                           color: Color(0xFF9CA3AF),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      const Icon(
-                        Icons.thumb_up_outlined,
-                        size: 13,
-                        color: Color(0xFF9CA3AF),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${attrs.reactionsCount}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF9CA3AF),
-                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.chat_bubble_outline,
+                            size: 13,
+                            color: Color(0xFF9CA3AF),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${attrs.commentsCount}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          const Icon(
+                            Icons.thumb_up_outlined,
+                            size: 13,
+                            color: Color(0xFF9CA3AF),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${attrs.reactionsCount}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
@@ -2583,8 +2639,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         if (quiz.duration > 0)
                           _examMetaChip(
                             Icons.schedule,
-                            'exams.duration_minutes'
-                                .tr(args: ['${quiz.duration}']),
+                            'exams.duration_minutes'.tr(
+                              args: ['${quiz.duration}'],
+                            ),
                           ),
                         _examMetaChip(
                           Icons.calendar_today_outlined,
@@ -2597,8 +2654,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(width: 8),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: isAvailable
                       ? const Color(0xFFECFDF5)
@@ -2659,10 +2718,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: Text(
           'exams.btn_start_exam'.tr(),
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -2683,8 +2739,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _formatExamDate(DateTime value) {
-    return DateFormat('dd MMM, H:mm', context.locale.languageCode)
-        .format(value.toLocal());
+    return DateFormat(
+      'dd MMM, H:mm',
+      context.locale.languageCode,
+    ).format(value.toLocal());
   }
 
   /// Shared empty state for the two feed sections above.
@@ -2744,7 +2802,8 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         children: _summaryNotes.take(5).map((note) {
           final attributes = note['attributes'] ?? {};
-          final title = attributes['title']?.toString() ?? 'common.untitled'.tr();
+          final title =
+              attributes['title']?.toString() ?? 'common.untitled'.tr();
           final type = attributes['type']?.toString() ?? 'note';
           final linkedLecture = attributes['linked_lecture']?.toString();
           final createdAt = attributes['created_at']?.toString();
@@ -2752,8 +2811,9 @@ class _HomeScreenState extends State<HomeScreen> {
           final imageUrl = media.imageUrl ?? '';
 
           // A video attachment gets the video tile, like the web's play tile.
-          final typeStyles =
-              _getNoteTypeStyles(media.isVideo ? 'video_note' : type);
+          final typeStyles = _getNoteTypeStyles(
+            media.isVideo ? 'video_note' : type,
+          );
           final dateText = _formatNoteDate(createdAt);
           final subtitle = linkedLecture != null
               ? '$linkedLecture • $dateText'
@@ -2776,10 +2836,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   static const Set<String> _noteImageExtensions = {
-    'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp',
+    'jpg',
+    'jpeg',
+    'png',
+    'gif',
+    'webp',
+    'svg',
+    'bmp',
   };
   static const Set<String> _noteVideoExtensions = {
-    'mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv',
+    'mp4',
+    'webm',
+    'ogg',
+    'mov',
+    'avi',
+    'mkv',
   };
 
   /// The picture a note card shows, the way the web's `GetStudentNotes` picks
@@ -2791,8 +2862,11 @@ class _HomeScreenState extends State<HomeScreen> {
   ({String? imageUrl, bool isVideo}) _noteMedia(dynamic attributes) {
     if (attributes is! Map) return (imageUrl: null, isVideo: false);
 
-    final explicit =
-        readMediaUrl(attributes, const ['image', 'thumbnail', 'cover_image']);
+    final explicit = readMediaUrl(attributes, const [
+      'image',
+      'thumbnail',
+      'cover_image',
+    ]);
     if (explicit != null) return (imageUrl: explicit, isVideo: false);
 
     dynamic attachment = attributes['attachment'];
@@ -2983,7 +3057,9 @@ class _HomeScreenState extends State<HomeScreen> {
           // Thumbnail image on top of card if available
           if (imageUrl.isNotEmpty)
             ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
               child: CachedNetworkImage(
                 imageUrl: imageUrl,
                 width: double.infinity,
@@ -2994,12 +3070,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 placeholder: (context, url) => Container(
                   height: 100,
                   color: bgColor,
-                  child: Center(child: FaIcon(icon, color: iconColor, size: 24)),
+                  child: Center(
+                    child: FaIcon(icon, color: iconColor, size: 24),
+                  ),
                 ),
                 errorWidget: (context, url, error) => Container(
                   height: 100,
                   color: bgColor,
-                  child: Center(child: FaIcon(icon, color: iconColor, size: 24)),
+                  child: Center(
+                    child: FaIcon(icon, color: iconColor, size: 24),
+                  ),
                 ),
               ),
             )
@@ -3009,7 +3089,9 @@ class _HomeScreenState extends State<HomeScreen> {
               height: 72,
               decoration: BoxDecoration(
                 color: bgColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16),
+                ),
               ),
               child: Center(
                 child: Container(
@@ -3040,7 +3122,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 11),
+                  style: const TextStyle(
+                    color: Color(0xFF9CA3AF),
+                    fontSize: 11,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -3077,20 +3162,22 @@ class _HomeScreenState extends State<HomeScreen> {
         children: _libraries
             .take(AppConfigService().config.limit('libraries'))
             .map((library) {
-          final attributes = library['attributes'] ?? {};
-          final title = attributes['title']?.toString() ?? 'common.untitled'.tr();
-          final price = attributes['price']?.toString() ?? '0';
-          final coverImage = attributes['cover_image']?.toString() ?? '';
-          final isLocked = libraryIsLocked(library);
+              final attributes = library['attributes'] ?? {};
+              final title =
+                  attributes['title']?.toString() ?? 'common.untitled'.tr();
+              final price = attributes['price']?.toString() ?? '0';
+              final coverImage = attributes['cover_image']?.toString() ?? '';
+              final isLocked = libraryIsLocked(library);
 
-          return _buildLibraryCard(
-            title: title,
-            price: 'common.price_egp'.tr(args: [price]),
-            imageUrl: coverImage,
-            requiresCode: isLocked,
-            library: library,
-          );
-        }).toList(),
+              return _buildLibraryCard(
+                title: title,
+                price: 'common.price_egp'.tr(args: [price]),
+                imageUrl: coverImage,
+                requiresCode: isLocked,
+                library: library,
+              );
+            })
+            .toList(),
       ),
     );
   }
@@ -3313,11 +3400,12 @@ class _HomeScreenState extends State<HomeScreen> {
       children: _liveClasses
           .take(AppConfigService().config.limit('live_classes'))
           .map((liveClass) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _buildLiveClassCard(liveRoom: liveClass),
-        );
-      }).toList(),
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _buildLiveClassCard(liveRoom: liveClass),
+            );
+          })
+          .toList(),
     );
   }
 
@@ -3405,17 +3493,38 @@ class _HomeScreenState extends State<HomeScreen> {
       access: access,
       onOpen: () async {
         if (access == LiveRoomAccess.lockedPrivate) {
-          final activated = await LiveRoomActivationSheet.show(context, roomId: liveRoom.id, title: liveRoom.title);
+          final activated = await LiveRoomActivationSheet.show(
+            context,
+            roomId: liveRoom.id,
+            title: liveRoom.title,
+          );
           if (activated == true && mounted) await _loadLiveClasses();
           return;
         }
         if (access == LiveRoomAccess.courseNotEnrolled) {
           if (liveRoom.courseIds.isNotEmpty) {
-            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CourseDetailScreen(courseId: liveRoom.courseIds.first, title: liveRoom.courseTitlesLabel, thumbnail: liveRoom.courseThumbnail ?? '', price: '', description: '')));
+            await Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CourseDetailScreen(
+                  courseId: liveRoom.courseIds.first,
+                  title: liveRoom.courseTitlesLabel,
+                  thumbnail: liveRoom.courseThumbnail ?? '',
+                  price: '',
+                  description: '',
+                ),
+              ),
+            );
           }
           return;
         }
-        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LiveSessionDetailScreen(roomId: liveRoom.id, initialRoom: liveRoom)));
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => LiveSessionDetailScreen(
+              roomId: liveRoom.id,
+              initialRoom: liveRoom,
+            ),
+          ),
+        );
         if (mounted) await _loadLiveClasses();
       },
     );
@@ -3483,14 +3592,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final chapterAttributes = chapterData['attributes'] ?? {};
 
     final chapterId = chapterData['id']?.toString() ?? '';
-    final chapterTitle = chapterAttributes['title']?.toString() ?? 'common.chapter'.tr();
+    final chapterTitle =
+        chapterAttributes['title']?.toString() ?? 'common.chapter'.tr();
     final lectureId = chapterAttributes['lecture_id']?.toString() ?? '';
     final lectureTitle =
         chapterAttributes['lecture_title']?.toString() ?? 'common.lecture'.tr();
     // course_id is a flat attribute in the chapter data
     final courseId = chapterAttributes['course_id']?.toString() ?? '';
     // Get max_views from chapter data if available
-    final maxViews = int.tryParse(chapterAttributes['max_views']?.toString() ?? '');
+    final maxViews = int.tryParse(
+      chapterAttributes['max_views']?.toString() ?? '',
+    );
     // Get the saved progress seconds to resume from where user left off
     final progressSeconds =
         (attributes['progress_seconds'] as num?)?.toInt() ?? 0;
@@ -3504,7 +3616,9 @@ class _HomeScreenState extends State<HomeScreen> {
           chosenPdf = rawAtts.first;
         }
         if (chosenPdf != null) {
-          final attAttrs = chosenPdf['attributes'] is Map ? chosenPdf['attributes'] as Map : chosenPdf;
+          final attAttrs = chosenPdf['attributes'] is Map
+              ? chosenPdf['attributes'] as Map
+              : chosenPdf;
           String pdfPath = attAttrs['path']?.toString() ?? '';
           final pdfName = attAttrs['name']?.toString() ?? chapterTitle;
           if (pdfPath.isNotEmpty) {
@@ -3516,10 +3630,8 @@ class _HomeScreenState extends State<HomeScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => PdfReviewerScreen(
-                  pdfUrl: pdfPath,
-                  title: pdfName,
-                ),
+                builder: (context) =>
+                    PdfReviewerScreen(pdfUrl: pdfPath, title: pdfName),
               ),
             );
             return;

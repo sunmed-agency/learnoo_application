@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:better_player_plus/better_player_plus.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'video_settings_sheet.dart';
 import '../../domain/video_quality.dart';
@@ -105,6 +106,7 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
   }
 
   void _attach() {
+    _savedQualityApplied = false;
     final video = widget.controller.videoPlayerController;
     if (video == null) return;
 
@@ -122,6 +124,9 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
         _isPlaying = value.isPlaying;
         _muted = value.volume == 0;
       });
+      if (value.initialized && !_savedQualityApplied) {
+        unawaited(_applySavedQuality());
+      }
     }
 
     _valueListener = listener;
@@ -195,7 +200,7 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
   String? get _selectedQualityId =>
       _selectedQualityByController[widget.controller];
 
-  void _setQualityOption(VideoQualityOption? option) {
+  void _setQualityOption(VideoQualityOption? option, {bool save = true}) {
     if (option == null) {
       _selectedQualityByController[widget.controller] = 'auto';
       try {
@@ -205,19 +210,61 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
       }
     } else {
       _selectedQualityByController[widget.controller] = option.id;
-      if (option.isReal && option.track != null) {
+      // A quality the video doesn't have plays the closest one at or below it
+      // (e.g. 360p on a 480p + 240p video plays 240p), like the web.
+      final playable = playableQualityOption(_qualityOptions(), option);
+      if (playable?.track != null) {
         try {
-          widget.controller.setTrack(option.track!);
+          widget.controller.setTrack(playable!.track!);
         } catch (e) {
           debugPrint('Error setting real track: $e');
         }
-      } else {
-        // Fake quality: do not pass to setTrack so player doesn't try to constrain to non-existent track
-        debugPrint('[Quality] Selected fake quality: ${option.label}');
       }
     }
+    if (save) unawaited(_saveQuality(option?.id));
     if (mounted) {
       setState(() {});
+    }
+  }
+
+  List<VideoQualityOption> _qualityOptions() =>
+      videoQualityOptions(widget.controller.betterPlayerAsmsTracks);
+
+  /// The student's choice is kept for every lesson until they pick Auto again.
+  static Future<void> _saveQuality(String? id) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (id == null || id == 'auto') {
+        await prefs.remove(kSavedVideoQualityKey);
+      } else {
+        await prefs.setString(kSavedVideoQualityKey, id);
+      }
+    } catch (e) {
+      debugPrint('[Quality] could not save: $e');
+    }
+  }
+
+  bool _savedQualityApplied = false;
+
+  /// Once the stream's renditions are known, plays the student's saved quality.
+  Future<void> _applySavedQuality() async {
+    if (_savedQualityApplied) return;
+    final options = _qualityOptions();
+    if (options.every((o) => !o.isReal)) return;
+    _savedQualityApplied = true;
+    String? saved;
+    try {
+      saved = (await SharedPreferences.getInstance())
+          .getString(kSavedVideoQualityKey);
+    } catch (_) {
+      return;
+    }
+    if (saved == null || !mounted) return;
+    for (final option in options) {
+      if (option.id == saved) {
+        _setQualityOption(option, save: false);
+        return;
+      }
     }
   }
 

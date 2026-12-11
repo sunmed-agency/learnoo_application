@@ -9,7 +9,7 @@ library;
 import 'package:better_player_plus/better_player_plus.dart';
 
 /// Standard quality heights up to 1080p, ensuring at least four qualities are always available.
-const List<int> kDefaultQualityHeights = [1080, 720, 480, 360];
+const List<int> kDefaultQualityHeights = [1080, 720, 480, 360, 240];
 
 /// One selectable entry of the quality menu.
 class VideoQualityOption {
@@ -140,4 +140,28 @@ VideoQualityOption? selectedQualityOption(
     }
   }
   return null;
+}
+
+/// Where the student's chosen quality is kept (`240p`, ...; absent for Auto),
+/// so the choice applies to every lesson until they pick Auto again.
+const String kSavedVideoQualityKey = 'video_quality';
+
+/// The option that actually plays for [option], like the web: itself when the
+/// stream has it, otherwise the closest real one at or below its height (the
+/// lowest real one when none is below). Null when the stream has no real option.
+VideoQualityOption? playableQualityOption(
+  List<VideoQualityOption> options,
+  VideoQualityOption option,
+) {
+  if (option.isReal && option.track != null) return option;
+  final real = options
+      .where((o) => o.isReal && o.track != null && (o.height ?? 0) > 0)
+      .toList()
+    ..sort((a, b) => (b.height ?? 0).compareTo(a.height ?? 0));
+  if (real.isEmpty) return null;
+  final target = option.height ?? 0;
+  for (final o in real) {
+    if ((o.height ?? 0) <= target) return o;
+  }
+  return real.last;
 }

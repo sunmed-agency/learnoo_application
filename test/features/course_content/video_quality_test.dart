@@ -13,7 +13,7 @@ void main() {
       track(1920, 1080, 5000000),
       track(1280, 720, 2800000),
     ]);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
     expect(options.firstWhere((o) => o.id == '1080p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '720p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '480p').isReal, isTrue);
@@ -26,7 +26,7 @@ void main() {
       BetterPlayerAsmsTrack.defaultTrack(),
       track(854, 480, 1200000),
     ]);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
     expect(options.firstWhere((o) => o.id == '480p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '1080p').isReal, isFalse);
     expect(options.firstWhere((o) => o.id == '720p').isReal, isFalse);
@@ -36,7 +36,7 @@ void main() {
 
   test('progressive stream always offers at least four fake qualities up to 1080p', () {
     final options = videoQualityOptions(const []);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
     expect(options.every((o) => !o.isReal), isTrue);
     expect(autoQualityLabel(options, 'Auto'), 'Auto (1080p)');
   });
@@ -49,7 +49,7 @@ void main() {
     final opt720 = options.firstWhere((o) => o.id == '720p');
     expect(opt720.bitrate, 3000000);
     expect(opt720.isReal, isTrue);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
   });
 
   test('a variant without resolution is labelled by bitrate', () {
@@ -72,5 +72,26 @@ void main() {
       '480p',
     );
     expect(isAutoQualityTrack(BetterPlayerAsmsTrack.defaultTrack()), isTrue);
+  });
+
+  test('a quality the video lacks plays the closest one at or below it', () {
+    final options = videoQualityOptions([
+      BetterPlayerAsmsTrack.defaultTrack(),
+      track(854, 480, 620000),
+      track(426, 240, 185000),
+    ]);
+    VideoQualityOption pick(String id) => options.firstWhere((o) => o.id == id);
+    expect(pick('240p').isReal, isTrue);
+    expect(playableQualityOption(options, pick('360p'))!.id, '240p');
+    expect(playableQualityOption(options, pick('1080p'))!.id, '480p');
+    expect(playableQualityOption(options, pick('240p'))!.id, '240p');
+  });
+
+  test('an old video with only 480p plays 480p whatever is picked', () {
+    final options = videoQualityOptions([track(854, 480, 1240800)]);
+    final low = options.firstWhere((o) => o.id == '240p');
+    expect(low.isReal, isFalse);
+    expect(playableQualityOption(options, low)!.id, '480p');
+    expect(playableQualityOption(videoQualityOptions(const []), low), isNull);
   });
 }

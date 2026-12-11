@@ -1356,8 +1356,17 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _audioRecorder.dispose();
     _audioPlayer.dispose();
     _recordedPlayer.dispose();
-    if (_downloadProgressNotifier != null) {
-      _encryptedVideoService.disposeNotifier(_videoUrl);
+    // A running download goes on without this screen: only this screen's
+    // listener goes, so coming back finds it (and its progress) again.
+    final downloadNotifier = _downloadProgressNotifier;
+    if (downloadNotifier != null) {
+      downloadNotifier.removeListener(_onDownloadProgress);
+      final videoId = '${widget.courseId}_${widget.chapterId}';
+      if (_encryptedVideoService.activeDownloadUrl(videoId) == null) {
+        _encryptedVideoService.disposeNotifier(
+          _activeDownloadUrl ?? _videoUrl,
+        );
+      }
     }
     if (_isOfflineMode) _cleanupTempOfflineVideo();
     super.dispose();
@@ -1415,6 +1424,55 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     final videoId = '${widget.courseId}_${widget.chapterId}';
     final isDownloaded = _encryptedVideoService.isVideoDownloaded(videoId);
     if (mounted) setState(() => _isDownloaded = isDownloaded);
+    if (!isDownloaded) _attachRunningDownload(videoId);
+  }
+
+  /// Follows the download of this lesson that is still running from an
+  /// earlier visit, instead of offering to start a second one.
+  bool _attachRunningDownload(String videoId) {
+    final runningUrl = _encryptedVideoService.activeDownloadUrl(videoId);
+    if (runningUrl == null) return false;
+    if (_downloadProgressNotifier != null && _activeDownloadUrl == runningUrl) {
+      return true;
+    }
+    _downloadProgressNotifier?.removeListener(_onDownloadProgress);
+    _activeDownloadUrl = runningUrl;
+    _downloadProgressNotifier = _encryptedVideoService.getProgressNotifier(
+      runningUrl,
+      EncryptedVideoService.storageFileName(videoId),
+    )..addListener(_onDownloadProgress);
+    if (mounted) setState(() => _isDownloading = true);
+    return true;
+  }
+
+  void _onDownloadProgress() {
+    final notifier = _downloadProgressNotifier;
+    if (notifier == null || !mounted) return;
+    final progress = notifier.value;
+    if (progress.status == EncryptedDownloadStatus.completed) {
+      setState(() {
+        _isDownloaded = true;
+        _isDownloading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('course.video_downloaded'.tr()),
+          backgroundColor: const Color(0xFF2DBC77),
+        ),
+      );
+    } else if (progress.status == EncryptedDownloadStatus.failed) {
+      setState(() => _isDownloading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            progress.errorMessage ?? 'course.download_failed'.tr(),
+          ),
+          backgroundColor: const Color(0xFFFF4B4B),
+        ),
+      );
+    } else if (progress.status == EncryptedDownloadStatus.cancelled) {
+      setState(() => _isDownloading = false);
+    }
   }
 
   Future<void> _downloadVideo() async {
@@ -1459,6 +1517,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       );
       return;
     }
+    // Still downloading from an earlier visit: follow that one.
+    if (_attachRunningDownload(videoId)) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1491,41 +1551,12 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _activeDownloadUrl = targetDownloadUrl;
 
     final fileName = EncryptedVideoService.storageFileName(videoId);
+    _downloadProgressNotifier?.removeListener(_onDownloadProgress);
     _downloadProgressNotifier = _encryptedVideoService.getProgressNotifier(
       targetDownloadUrl,
       fileName,
-    );
+    )..addListener(_onDownloadProgress);
     if (mounted) setState(() => _isDownloading = true);
-
-    _downloadProgressNotifier!.addListener(() {
-      final progress = _downloadProgressNotifier!.value;
-      if (progress.status == EncryptedDownloadStatus.completed) {
-        if (mounted) {
-          setState(() {
-            _isDownloaded = true;
-            _isDownloading = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('course.video_downloaded'.tr()),
-              backgroundColor: const Color(0xFF2DBC77),
-            ),
-          );
-        }
-      } else if (progress.status == EncryptedDownloadStatus.failed) {
-        if (mounted) {
-          setState(() => _isDownloading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                progress.errorMessage ?? 'course.download_failed'.tr(),
-              ),
-              backgroundColor: const Color(0xFFFF4B4B),
-            ),
-          );
-        }
-      }
-    });
 
     try {
       await _encryptedVideoService.downloadVideo(

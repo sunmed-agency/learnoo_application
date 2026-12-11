@@ -12,6 +12,7 @@ import 'features/home/presentation/share_link_opener.dart';
 import 'core/network/api_client.dart';
 import 'core/services/websocket_service.dart';
 import 'core/services/app_config_service.dart';
+import 'core/services/encrypted_video_service.dart';
 import 'core/utils/text_overrides_asset_loader.dart';
 import 'core/widgets/maintenance_gate.dart';
 import 'core/services/feature_service.dart';
@@ -56,6 +57,10 @@ void main() async {
   } catch (e) {
     debugPrint('[main] could not read the signed-in account: $e');
   }
+
+  // Plain leftovers of older builds removed, older downloads moved to the
+  // authenticated encryption. In the background: startup does not wait.
+  unawaited(EncryptedVideoService().secureStoredDownloads());
 
   // Sync any pending offline actions if online on startup
   if (syncService.isOnline && syncService.pendingCount > 0) {

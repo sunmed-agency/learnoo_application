@@ -21,7 +21,10 @@
          cannot capture this app's audio via AudioPlaybackCapture (Android
          10+) - covers the video player, the live-session WebView and voice
          notes. It is static, so it applies even when the dashboard turns
-         screenshot blocking off. -->
+         screenshot blocking off.
+         allowBackup="false" + dataExtractionRules: nothing of the app (the
+         encrypted downloads, the session) is copied to a cloud backup or to
+         a new phone. -->
     <application
         android:label="Learnoo"
         android:name="com.sunmed.learnoo.LearnooApplication"
@@ -29,7 +32,10 @@
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:allowAudioPlaybackCapture="false"
-        tools:replace="android:label,android:allowAudioPlaybackCapture">
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:replace="android:label,android:allowAudioPlaybackCapture,android:allowBackup,android:fullBackupContent">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -87,6 +93,14 @@
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_learnoo" />
 
+        <!-- Keeps a lesson download running while the student leaves the
+             app or the screen turns off (NotificationService
+             .beginDownloadKeepAlive). -->
+        <service
+            android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Flutter Downloader Service -->
         <service
             android:name="vn.hunghd.flutterdownloader.DownloadWorker"

@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cryptography/cryptography.dart' hide Hmac;
 import '../session/current_student.dart';
+import 'app_config_service.dart';
 import 'notification_service.dart';
 import 'offline_video_cipher.dart';
 
@@ -664,33 +665,35 @@ class EncryptedVideoService {
         lower.contains('/playlist?');
   }
 
-  Future<int> _downloadHlsToTempFile({
+  /// Reads the HLS playlist at [playlistUrl] (following a master playlist to
+  /// its first variant) into its segments and their AES-128 keys.
+  ///
+  /// Fetched again when a signed segment URL has expired part-way through a
+  /// long download, so the download carries on with fresh links.
+  Future<_HlsPlan> _loadHlsPlan({
     required String playlistUrl,
-    required String tempFilePath,
-    required String url,
-    required String fileName,
-    required String lectureTitle,
     required CancelToken cancelToken,
     Map<String, String>? headers,
   }) async {
     final dioHeaders = <String, String>{
       if (headers != null) ...headers,
     };
+    Options textOptions() => Options(
+      headers: dioHeaders.isNotEmpty ? dioHeaders : null,
+      responseType: ResponseType.plain,
+      sendTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+    );
 
     // 1. Fetch playlist
     final playlistResp = await _dio.get<String>(
       playlistUrl,
-      options: Options(
-        headers: dioHeaders.isNotEmpty ? dioHeaders : null,
-        responseType: ResponseType.plain,
-        receiveTimeout: const Duration(seconds: 30),
-      ),
+      options: textOptions(),
       cancelToken: cancelToken,
     );
 
     String playlistData = playlistResp.data ?? '';
     Uri currentUri = Uri.parse(playlistUrl);
-    debugPrint('[HLS_DEBUG] playlistData:\n$playlistData');
 
     // 2. Handle master playlist variants
     if (playlistData.contains('#EXT-X-STREAM-INF')) {
@@ -716,15 +719,10 @@ class EncryptedVideoService {
         );
         final mediaResp = await _dio.get<String>(
           currentUri.toString(),
-          options: Options(
-            headers: dioHeaders.isNotEmpty ? dioHeaders : null,
-            responseType: ResponseType.plain,
-            receiveTimeout: const Duration(seconds: 30),
-          ),
+          options: textOptions(),
           cancelToken: cancelToken,
         );
         playlistData = mediaResp.data ?? '';
-        debugPrint('[HLS_DEBUG] variant playlistData:\n$playlistData');
       }
     }
 
@@ -809,61 +807,151 @@ class EncryptedVideoService {
       }
     }
 
-    // 5. Download and assemble segments
-    final tempFile = File(tempFilePath);
-    final raf = tempFile.openSync(mode: FileMode.write);
-    int downloadedBytes = 0;
+    return _HlsPlan(segments, keyCache);
+  }
+
+  /// How long to wait before retry [attempt] (0-based) of a failed request.
+  static Duration _retryDelay(int attempt) =>
+      Duration(seconds: attempt < 4 ? 1 << attempt : 15);
+
+  /// Requests a download may retry: the connection dropped or timed out, or
+  /// the server was briefly unavailable.
+  static bool _isTransient(DioException e) {
+    final code = e.response?.statusCode;
+    if (code == null) return true;
+    return code == 408 || code == 425 || code == 429 || code >= 500;
+  }
+
+  /// Downloads the HLS lecture at [playlistUrl] straight into the encrypted
+  /// container [destination].
+  ///
+  /// Each segment is sealed as it arrives, so the lecture never exists as a
+  /// plain file on the phone, and a checkpoint after every segment lets an
+  /// interrupted download carry on from where it stopped. Returns the
+  /// container's size, or 0 when nothing arrived or it was cancelled.
+  Future<int> _downloadHlsEncrypted({
+    required String playlistUrl,
+    required File destination,
+    required String videoId,
+    required String url,
+    required String fileName,
+    required String lectureTitle,
+    required CancelToken cancelToken,
+    Map<String, String>? headers,
+  }) async {
+    final dioHeaders = <String, String>{
+      if (headers != null) ...headers,
+    };
+
+    var plan = await _loadHlsPlan(
+      playlistUrl: playlistUrl,
+      cancelToken: cancelToken,
+      headers: headers,
+    );
+    final total = plan.segments.length;
+
+    // Carry on from an interrupted download of the same lecture, as long as
+    // the lecture still has the same segments.
+    final checkpoint = await OfflineVideoWriter.readCheckpoint(
+      destination,
+      videoId,
+    );
+    final resume = checkpoint != null &&
+            checkpoint.total == total &&
+            checkpoint.done < total
+        ? checkpoint
+        : null;
+    final writer = await OfflineVideoWriter.open(
+      cipher: _cipher,
+      destination: destination,
+      videoId: videoId,
+      resume: resume,
+    );
+    final start = resume?.done ?? 0;
+
+    var plainBytes = 0;
     DateTime lastNotificationTime = DateTime.fromMillisecondsSinceEpoch(0);
     final aesCbc = AesCbc.with128bits(macAlgorithm: MacAlgorithm.empty);
 
     try {
-      for (int s = 0; s < segments.length; s++) {
+      for (int s = start; s < total; s++) {
         if (cancelToken.isCancelled) {
-          break;
+          await writer.close();
+          return 0;
         }
 
-        final seg = segments[s];
         List<int>? segData;
-        for (int retry = 0; retry < 3; retry++) {
+        var refreshed = false;
+        for (int attempt = 0; ; attempt++) {
+          final seg = plan.segments[s];
           try {
             final segResp = await _dio.get<List<int>>(
               seg.url,
               options: Options(
                 headers: dioHeaders.isNotEmpty ? dioHeaders : null,
                 responseType: ResponseType.bytes,
-                receiveTimeout: const Duration(seconds: 30),
+                sendTimeout: const Duration(seconds: 30),
+                receiveTimeout: const Duration(seconds: 60),
               ),
               cancelToken: cancelToken,
             );
             segData = segResp.data;
             break;
-          } catch (e) {
-            if ((e is DioException && CancelToken.isCancel(e)) || cancelToken.isCancelled) rethrow;
-            if (retry == 2) rethrow;
-            await Future.delayed(Duration(milliseconds: 600 * (retry + 1)));
+          } on DioException catch (e) {
+            if (CancelToken.isCancel(e) || cancelToken.isCancelled) rethrow;
+            final code = e.response?.statusCode;
+            // Signed segment links expire; a long download fetches the
+            // playlist again for fresh ones, once per segment.
+            if (!refreshed && (code == 401 || code == 403 || code == 410)) {
+              refreshed = true;
+              final fresh = await _loadHlsPlan(
+                playlistUrl: playlistUrl,
+                cancelToken: cancelToken,
+                headers: headers,
+              );
+              if (fresh.segments.length != total) rethrow;
+              plan = fresh;
+              continue;
+            }
+            if (!_isTransient(e) || attempt >= 5) rethrow;
+            await Future.delayed(_retryDelay(attempt));
           }
         }
 
-        if (segData != null && segData.isNotEmpty) {
-          List<int> chunk = segData;
-          if (seg.keyUri != null && keyCache.containsKey(seg.keyUri!)) {
-            final keyBytes = keyCache[seg.keyUri!]!;
-            final secretKey = SecretKey(keyBytes);
-            final box = SecretBox(chunk, nonce: seg.iv, mac: Mac.empty);
-            chunk = await aesCbc.decrypt(box, secretKey: secretKey);
-          }
-          raf.writeFromSync(chunk);
-          downloadedBytes += chunk.length;
+        final seg = plan.segments[s];
+        List<int> chunk = segData ?? const <int>[];
+        if (chunk.isNotEmpty &&
+            seg.keyUri != null &&
+            plan.keys.containsKey(seg.keyUri!)) {
+          final secretKey = SecretKey(plan.keys[seg.keyUri!]!);
+          final box = SecretBox(chunk, nonce: seg.iv, mac: Mac.empty);
+          chunk = await aesCbc.decrypt(box, secretKey: secretKey);
         }
+        final isLast = s == total - 1;
+        if (isLast && plainBytes == 0 && start == 0 && chunk.isEmpty) {
+          // Not one byte of the lecture arrived.
+          await writer.close();
+          await OfflineVideoWriter.discard(destination);
+          return 0;
+        }
+        await writer.add(chunk, isFinal: isLast);
+        plainBytes += chunk.length;
+        if (!isLast) await writer.checkpoint(s + 1, total);
 
-        final progress = ((s + 1) / segments.length) * 0.8;
+        final done = s + 1;
+        final progress = done / total;
+        // The lecture's size is not known up front: estimated from what has
+        // arrived so far, for the notification.
+        final estimatedTotal = done > start
+            ? (writer.length * total / done).round()
+            : writer.length;
         _updateProgress(
           url,
           fileName,
           EncryptedDownloadStatus.downloading,
           progress,
-          receivedBytes: s + 1,
-          totalBytes: segments.length,
+          receivedBytes: writer.length,
+          totalBytes: estimatedTotal,
         );
 
         final now = DateTime.now();
@@ -874,97 +962,120 @@ class EncryptedVideoService {
                 title: 'downloads.notif_downloading_video'.tr(),
                 body: lectureTitle,
                 progress: progress,
-                receivedBytes: s + 1,
-                totalBytes: segments.length,
+                receivedBytes: writer.length,
+                totalBytes: estimatedTotal,
               ));
         }
       }
-    } finally {
-      raf.closeSync();
+      return await writer.finish();
+    } catch (_) {
+      // What is sealed so far stays, with its checkpoint, for a resume.
+      await writer.close();
+      rethrow;
     }
-
-    return downloadedBytes;
   }
 
-  /// Streams [fetchUrl] into [tempFilePath].
+  /// Streams the file at [fetchUrl] straight into the encrypted container
+  /// [destination], sealing a frame per megabyte; an interrupted download
+  /// carries on with a range request from its last sealed frame.
   ///
   /// [notifierUrl] is the URL the caller is listening on, which can differ from
   /// the one actually fetched (an iOS cleartext upgrade), so progress still
   /// reaches the screen that started the download.
-  Future<int> _downloadDirectToTempFile({
+  Future<int> _downloadDirectEncrypted({
     required String fetchUrl,
     required String notifierUrl,
-    required String tempFilePath,
+    required File destination,
+    required String videoId,
     required String fileName,
     required String lectureTitle,
     required CancelToken cancelToken,
     Map<String, String>? headers,
   }) async {
     final url = notifierUrl;
-    final tempFile = File(tempFilePath);
-    int downloadedBytes = 0;
-    if (await tempFile.exists()) {
-      downloadedBytes = await tempFile.length();
-    }
+    const frameSize = OfflineVideoCipher.defaultChunkSize;
 
-    int totalFileSize = 0;
+    final checkpoint = await OfflineVideoWriter.readCheckpoint(
+      destination,
+      videoId,
+    );
+    var writer = await OfflineVideoWriter.open(
+      cipher: _cipher,
+      destination: destination,
+      videoId: videoId,
+      resume: checkpoint,
+    );
+    // Plaintext bytes sealed so far; the next request starts there.
+    var sealed = checkpoint != null && writer.frames == checkpoint.frames
+        ? checkpoint.done
+        : 0;
+    var totalFileSize = checkpoint?.total ?? 0;
     DateTime lastNotificationTime = DateTime.fromMillisecondsSinceEpoch(0);
 
-    for (int i = 0; i < 5; i++) {
-      try {
-        final requestHeaders = <String, String>{
-          if (headers != null) ...headers,
-          if (downloadedBytes > 0) 'Range': 'bytes=$downloadedBytes-',
-        };
-
-        final response = await _dio.get(
-          fetchUrl,
-          options: Options(
-            responseType: ResponseType.stream,
-            headers: requestHeaders.isNotEmpty ? requestHeaders : null,
-            receiveTimeout: const Duration(seconds: 30),
-          ),
-          cancelToken: cancelToken,
-        );
-
-        bool isRangeSupported = response.statusCode == 206;
-        if (downloadedBytes > 0 && !isRangeSupported) {
-          downloadedBytes = 0;
-        }
-
-        final contentLengthStr =
-            response.headers.value(HttpHeaders.contentLengthHeader) ?? '-1';
-        int contentLength = int.tryParse(contentLengthStr) ?? -1;
-
-        if (contentLength > 0) {
-          totalFileSize = isRangeSupported
-              ? downloadedBytes + contentLength
-              : contentLength;
-        }
-
-        final raf = tempFile.openSync(
-          mode: isRangeSupported && downloadedBytes > 0
-              ? FileMode.append
-              : FileMode.write,
-        );
-
+    try {
+      for (int attempt = 0; ; attempt++) {
+        final pending = BytesBuilder(copy: false);
         try {
-          await for (var chunk in response.data.stream) {
+          final requestHeaders = <String, String>{
+            if (headers != null) ...headers,
+            if (sealed > 0) 'Range': 'bytes=$sealed-',
+          };
+
+          final response = await _dio.get(
+            fetchUrl,
+            options: Options(
+              responseType: ResponseType.stream,
+              headers: requestHeaders.isNotEmpty ? requestHeaders : null,
+              sendTimeout: const Duration(seconds: 30),
+              receiveTimeout: const Duration(seconds: 60),
+            ),
+            cancelToken: cancelToken,
+          );
+
+          final isRange = response.statusCode == 206;
+          if (sealed > 0 && !isRange) {
+            // The server sent the whole file again: start the container over.
+            await writer.close();
+            await OfflineVideoWriter.discard(destination);
+            writer = await OfflineVideoWriter.open(
+              cipher: _cipher,
+              destination: destination,
+              videoId: videoId,
+            );
+            sealed = 0;
+          }
+
+          final contentLength = int.tryParse(
+                response.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+              ) ??
+              -1;
+          if (contentLength > 0) {
+            totalFileSize = isRange ? sealed + contentLength : contentLength;
+          }
+
+          await for (final List<int> data in response.data.stream) {
             if (cancelToken.isCancelled) {
-              break;
+              await writer.close();
+              return 0;
             }
-            raf.writeFromSync(chunk);
-            downloadedBytes += chunk.length as int;
+            pending.add(data);
+            while (pending.length > frameSize) {
+              final bytes = pending.takeBytes();
+              await writer.add(bytes.sublist(0, frameSize));
+              sealed += frameSize;
+              await writer.checkpoint(sealed, totalFileSize);
+              pending.add(bytes.sublist(frameSize));
+            }
 
+            final received = sealed + pending.length;
             if (totalFileSize > 0) {
-              final progress = downloadedBytes / totalFileSize;
-
+              final progress = received / totalFileSize;
               _updateProgress(
                 url,
                 fileName,
                 EncryptedDownloadStatus.downloading,
-                progress * 0.8,
-                receivedBytes: downloadedBytes,
+                progress,
+                receivedBytes: received,
                 totalBytes: totalFileSize,
               );
 
@@ -976,35 +1087,60 @@ class EncryptedVideoService {
                     url: url,
                     title: 'downloads.notif_downloading_video'.tr(),
                     body: lectureTitle,
-                    progress: progress * 0.8,
-                    receivedBytes: downloadedBytes,
+                    progress: progress,
+                    receivedBytes: received,
                     totalBytes: totalFileSize,
                   ),
                 );
               }
             }
           }
-        } finally {
-          raf.closeSync();
-        }
 
-        if (cancelToken.isCancelled) {
-          return downloadedBytes;
+          if (cancelToken.isCancelled) {
+            await writer.close();
+            return 0;
+          }
+          final tail = pending.takeBytes();
+          if (sealed + tail.length == 0) {
+            await writer.close();
+            await OfflineVideoWriter.discard(destination);
+            return 0;
+          }
+          // A connection that closed early is not the end of the lecture.
+          if (totalFileSize > 0 && sealed + tail.length < totalFileSize) {
+            throw DioException(
+              requestOptions: response.requestOptions,
+              type: DioExceptionType.connectionError,
+            );
+          }
+          await writer.add(tail, isFinal: true);
+          return await writer.finish();
+        } on DioException catch (e) {
+          if (CancelToken.isCancel(e) || cancelToken.isCancelled) {
+            await writer.close();
+            return 0;
+          }
+          if (!_isTransient(e) || attempt >= 5) rethrow;
+          // The bytes not yet sealed are fetched again from [sealed].
+          await Future.delayed(_retryDelay(attempt));
         }
-
-        return downloadedBytes;
-      } on DioException catch (e) {
-        if (CancelToken.isCancel(e)) return downloadedBytes;
-        if (i == 4) rethrow;
-        await Future.delayed(Duration(seconds: 2 * (i + 1)));
-      } catch (e) {
-        if (i == 4) rethrow;
-        await Future.delayed(Duration(seconds: 2 * (i + 1)));
       }
+    } catch (_) {
+      await writer.close();
+      rethrow;
     }
-
-    return downloadedBytes;
   }
+
+  /// Lessons downloading right now, by video id, with the URL each is keyed
+  /// on, so leaving the lesson screen and coming back finds the running
+  /// download instead of starting a second one into the same file.
+  final Map<String, String> _activeDownloads = {};
+
+  /// The containers being written right now.
+  final Set<String> _activeFiles = {};
+
+  /// The URL of the download of [videoId] that is running now, if any.
+  String? activeDownloadUrl(String videoId) => _activeDownloads[videoId];
 
   /// Download and encrypt a video
   Future<EncryptedDownloadProgress> downloadVideo({
@@ -1024,19 +1160,34 @@ class EncryptedVideoService {
     final owner = CurrentStudent().ownerKey;
     final fileName = storageFileNameFor(videoId, owner);
 
+    // Already downloading: the running download is the answer.
+    final runningUrl = _activeDownloads[videoId];
+    if (runningUrl != null) {
+      return _progressNotifiers[runningUrl]?.value ??
+          EncryptedDownloadProgress(
+            url: runningUrl,
+            fileName: fileName,
+            status: EncryptedDownloadStatus.downloading,
+          );
+    }
+
     // iOS blocks cleartext requests outright, so the lecture is fetched over
     // TLS there. The notifier stays keyed on the URL the caller gave us.
     final fetchUrl = secureVideoUrl(url);
 
     final cancelToken = CancelToken();
     _cancelTokens[url] = cancelToken;
+    _activeDownloads[videoId] = url;
 
-    String? encryptedPathForCleanup;
+    File? destinationForCleanup;
+    var keepAlive = false;
 
     try {
       final videoDir = await _getVideoDirectory();
       final filePath = '${videoDir.path}/$fileName';
-      encryptedPathForCleanup = filePath;
+      final encryptedFile = File(filePath);
+      destinationForCleanup = encryptedFile;
+      _activeFiles.add(filePath);
 
       // Check if already downloaded
       if (_downloadedVideos.containsKey(videoId)) {
@@ -1060,6 +1211,15 @@ class EncryptedVideoService {
       // Start download
       _updateProgress(url, fileName, EncryptedDownloadStatus.downloading, 0.0);
 
+      // Keeps the app working while the student leaves it or the screen
+      // turns off (switchable from the dashboard).
+      keepAlive = AppConfigService().config.feature('background_downloads');
+      if (keepAlive) {
+        await _notify(() => _notificationService.beginDownloadKeepAlive(
+              body: '$lectureTitle - $chapterTitle',
+            ));
+      }
+
       // Show download started notification. Guarded: a notification the
       // platform refuses must never stop the download.
       await _notify(() => _notificationService.showDownloadStarted(
@@ -1068,18 +1228,12 @@ class EncryptedVideoService {
             body: '$lectureTitle - $chapterTitle',
           ));
 
-      // Download to temp file first
-      final tempDir = await getTemporaryDirectory();
-      if (!await tempDir.exists()) {
-        await tempDir.create(recursive: true);
-      }
-      final tempFilePath = '${tempDir.path}/temp_$fileName';
-
-      int totalFileSize = 0;
+      final int encryptedSize;
       if (_isHlsUrl(fetchUrl)) {
-        totalFileSize = await _downloadHlsToTempFile(
+        encryptedSize = await _downloadHlsEncrypted(
           playlistUrl: fetchUrl,
-          tempFilePath: tempFilePath,
+          destination: encryptedFile,
+          videoId: videoId,
           url: url,
           fileName: fileName,
           lectureTitle: lectureTitle,
@@ -1087,10 +1241,11 @@ class EncryptedVideoService {
           headers: headers,
         );
       } else {
-        totalFileSize = await _downloadDirectToTempFile(
+        encryptedSize = await _downloadDirectEncrypted(
           fetchUrl: fetchUrl,
           notifierUrl: url,
-          tempFilePath: tempFilePath,
+          destination: encryptedFile,
+          videoId: videoId,
           fileName: fileName,
           lectureTitle: lectureTitle,
           cancelToken: cancelToken,
@@ -1099,48 +1254,16 @@ class EncryptedVideoService {
       }
 
       if (cancelToken.isCancelled) {
-        await _discardTempFile(tempFilePath);
+        await OfflineVideoWriter.discard(encryptedFile);
         return _handleCancellation(url, fileName);
       }
 
       // Nothing arrived: a stalled or refused request that produced no bytes
-      // used to fall through and encrypt an empty file, which looked like a
-      // successful download of a lecture that would not play.
-      if (totalFileSize <= 0) {
-        await _discardTempFile(tempFilePath);
+      // must not look like a finished lecture that would not play.
+      if (encryptedSize <= 0) {
+        await OfflineVideoWriter.discard(encryptedFile);
         throw const _EmptyDownloadException();
       }
-
-      // Encrypt the file
-      _updateProgress(url, fileName, EncryptedDownloadStatus.encrypting, 0.8, totalBytes: totalFileSize);
-
-      // Show encrypting notification
-      await _notify(() => _notificationService.showDownloadProgress(
-            url: url,
-            title: 'downloads.notif_encrypting_video'.tr(),
-            body: lectureTitle,
-            progress: 0.9,
-            receivedBytes: totalFileSize,
-            totalBytes: totalFileSize,
-            indeterminate: true,
-          ));
-
-      final tempFile = File(tempFilePath);
-      final encryptedFile = File(filePath);
-
-      // AES-256-GCM, one authenticated frame per megabyte, written to a .part
-      // file and renamed only when the final frame lands — so an interrupted
-      // encryption never leaves something that looks complete.
-      await _cipher.encryptFile(
-        source: tempFile,
-        destination: encryptedFile,
-        videoId: videoId,
-      );
-
-      final encryptedSize = await encryptedFile.length();
-
-      // Delete temp file
-      await tempFile.delete();
 
       // Create metadata
       final downloadedVideo = DownloadedVideo(
@@ -1193,6 +1316,9 @@ class EncryptedVideoService {
       return completedProgress;
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
+        if (destinationForCleanup != null) {
+          await OfflineVideoWriter.discard(destinationForCleanup);
+        }
         await _notify(() => _notificationService.showDownloadCancelled(
               url: url,
               title: 'downloads.notif_cancelled'.tr(),
@@ -1220,21 +1346,135 @@ class EncryptedVideoService {
       return _handleError(url, fileName, message);
     } finally {
       _cancelTokens.remove(url);
-      // An interrupted encryption leaves a `.part` sibling behind; it is of no
-      // use to anyone and would otherwise sit in the student's storage.
-      if (encryptedPathForCleanup != null) {
-        await _cipher.discardPartial(File(encryptedPathForCleanup));
+      _activeDownloads.remove(videoId);
+      if (destinationForCleanup != null) {
+        _activeFiles.remove(destinationForCleanup.path);
+      }
+      if (keepAlive) {
+        await _notify(() => _notificationService.endDownloadKeepAlive());
+      }
+      // A failed download keeps its sealed part for a resume; a part left by
+      // the old whole-file encryption (no checkpoint) is of no use.
+      if (destinationForCleanup != null &&
+          await OfflineVideoWriter.readCheckpoint(
+                destinationForCleanup,
+                videoId,
+              ) ==
+              null) {
+        await _cipher.discardPartial(destinationForCleanup);
       }
     }
   }
 
-  /// Where the temp download is dropped when it cannot be resumed.
-  Future<void> _discardTempFile(String tempFilePath) async {
+  /// Run once per app start (from `main`), in the background:
+  ///
+  /// * removes plain copies earlier builds left in the cache — the unencrypted
+  ///   download assembled before encryption — so none outlives a crash or a
+  ///   killed app;
+  /// * moves the signed-in account's downloads still under a superseded
+  ///   weak scheme to the authenticated container, without writing a plain
+  ///   copy of them anywhere;
+  /// * drops unfinished downloads nobody resumed in two weeks.
+  Future<void> secureStoredDownloads() async {
+    if (_securedThisRun) return;
+    _securedThisRun = true;
     try {
-      final file = File(tempFilePath);
-      if (await file.exists()) await file.delete();
+      final tempDir = await getTemporaryDirectory();
+      if (await tempDir.exists()) {
+        await for (final entity in tempDir.list(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = DownloadedVideo.fileNameFromPath(entity.path);
+          // The playback copy is left to [deletePlaybackCopies], which runs
+          // around playback itself: a lesson may be opening right now.
+          if (name.startsWith('temp_video_')) {
+            try {
+              await entity.delete();
+            } catch (_) {}
+          }
+        }
+      }
     } catch (_) {
-      debugPrint('[EncryptedVideo] could not remove partial download');
+      debugPrint('[EncryptedVideo] could not clear cached copies');
+    }
+
+    try {
+      final videoDir = await _getVideoDirectory();
+      final stale = DateTime.now().subtract(const Duration(days: 14));
+      await for (final entity in videoDir.list(followLinks: false)) {
+        if (entity is! File || !entity.path.endsWith('.part')) continue;
+        final destination = File(
+          entity.path.substring(0, entity.path.length - '.part'.length),
+        );
+        if (_activeFiles.contains(destination.path)) continue;
+        final modified = await entity.lastModified();
+        if (modified.isBefore(stale)) {
+          await OfflineVideoWriter.discard(destination);
+        }
+      }
+    } catch (_) {
+      debugPrint('[EncryptedVideo] could not check unfinished downloads');
+    }
+
+    await loadDownloadedVideos();
+    for (final video in List.of(_downloadedVideos.values)) {
+      if (video.encryptionVersion >= OfflineVideoCipher.kFormatVersion) continue;
+      await _upgradeLegacy(video);
+    }
+  }
+
+  bool _securedThisRun = false;
+
+  /// Re-encrypts a download made under a superseded scheme into the
+  /// authenticated container. The plain bytes exist only in memory (as they
+  /// already did to play it); on any failure the download is left as it was.
+  Future<void> _upgradeLegacy(DownloadedVideo video) async {
+    try {
+      final file = await resolveEncryptedFile(video);
+      if (!await file.exists()) return;
+      if (!await _cipher.isSecureContainer(file)) {
+        final encrypted = await file.readAsBytes();
+        final Uint8List plain;
+        if (video.encryptionVersion == 1 && video.encryptionNonce.isNotEmpty) {
+          plain = _legacyKeystream(
+            encrypted,
+            video.encryptionKey,
+            video.encryptionNonce,
+          );
+        } else {
+          plain = _legacyXor(
+            encrypted,
+            video.encryptionKey.isEmpty
+                ? _legacyEncryptionKey(video.id)
+                : video.encryptionKey,
+          );
+        }
+        final writer = await OfflineVideoWriter.open(
+          cipher: _cipher,
+          destination: file,
+          videoId: video.id,
+        );
+        try {
+          await writer.add(plain, isFinal: true);
+          await writer.finish();
+        } catch (_) {
+          await writer.close();
+          await OfflineVideoWriter.discard(file);
+          rethrow;
+        }
+      }
+      final upgraded = DownloadedVideo.fromJson({
+        ...video.toJson(),
+        'encryptionKey': '',
+        'encryptionNonce': '',
+        'encryptionVersion': OfflineVideoCipher.kFormatVersion,
+        'fileSize': await file.length(),
+      });
+      if (_downloadedVideos.containsKey(video.id)) {
+        _downloadedVideos[video.id] = upgraded;
+        await _saveDownloadedVideos();
+      }
+    } catch (_) {
+      debugPrint('[EncryptedVideo] could not upgrade an older download');
     }
   }
 
@@ -1405,7 +1645,7 @@ class EncryptedVideoService {
       // Downloaded under a superseded scheme. These are unauthenticated, so
       // they are decrypted only to let a student finish material they already
       // have; nothing new is written this way.
-      return _decryptLegacy(
+      return await _decryptLegacy(
         video: video,
         videoId: videoId,
         encryptedFile: encryptedFile,
@@ -1556,6 +1796,13 @@ class EncryptedVideoService {
 /// would look like a finished lecture.
 class _EmptyDownloadException implements Exception {
   const _EmptyDownloadException();
+}
+
+class _HlsPlan {
+  _HlsPlan(this.segments, this.keys);
+
+  final List<_HlsSegment> segments;
+  final Map<String, Uint8List> keys;
 }
 
 class _HlsSegment {

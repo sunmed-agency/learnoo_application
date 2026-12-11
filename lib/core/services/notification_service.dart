@@ -300,6 +300,63 @@ class NotificationService {
     );
   }
 
+  /// Id of the notification that keeps downloads alive (never 0, which a
+  /// foreground service may not use).
+  static const int _keepAliveNotificationId = 7301;
+
+  /// Downloads running under the keep-alive service.
+  int _keepAliveCount = 0;
+
+  /// Starts (or joins) the Android foreground service that keeps the app
+  /// running while a lesson downloads, so leaving the app or turning the
+  /// screen off no longer stops the download part-way. Without it, Android —
+  /// Huawei and Xiaomi above all — suspends the app within seconds.
+  Future<void> beginDownloadKeepAlive({required String body}) async {
+    _keepAliveCount++;
+    if (!Platform.isAndroid || _keepAliveCount > 1) return;
+    if (!_isInitialized) await initialize();
+    final android = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await android?.startForegroundService(
+      _keepAliveNotificationId,
+      'downloads.notif_downloading_video'.tr(),
+      body,
+      notificationDetails: AndroidNotificationDetails(
+        'download_keepalive_channel',
+        'downloads.channel_name'.tr(),
+        channelDescription: 'downloads.channel_description'.tr(),
+        importance: Importance.low,
+        priority: Priority.low,
+        ongoing: true,
+        autoCancel: false,
+        showWhen: false,
+        onlyAlertOnce: true,
+        enableVibration: false,
+        playSound: false,
+        icon: '@mipmap/ic_launcher',
+      ),
+      startType: AndroidServiceStartType.startNotSticky,
+      foregroundServiceTypes: {
+        AndroidServiceForegroundType.foregroundServiceTypeDataSync,
+      },
+    );
+  }
+
+  /// Ends one download's hold on the keep-alive service; the service stops
+  /// when the last running download ends.
+  Future<void> endDownloadKeepAlive() async {
+    if (_keepAliveCount == 0) return;
+    _keepAliveCount--;
+    if (!Platform.isAndroid || _keepAliveCount > 0) return;
+    final android = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    await android?.stopForegroundService();
+  }
+
   /// Show download started notification
   Future<void> showDownloadStarted({
     required String url,

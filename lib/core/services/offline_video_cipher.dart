@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -319,12 +320,46 @@ class OfflineVideoCipher {
       throw const OfflineCipherException('file too short to be a container');
     }
 
-    final input = await source.open();
-    RandomAccessFile? output;
+    try {
+      final header = await _readHeader(source);
+      // The key comes from the platform keystore, which only this isolate can
+      // reach; the frames are then opened on a background isolate so a long
+      // lecture does not freeze the screen while it is prepared.
+      final key = await _fileKey(header.salt, videoId);
+      final keyBytes = await key.extractBytes();
+      final produced = await Isolate.run(
+        () => _decryptFrames(
+          sourcePath: source.path,
+          destinationPath: destination.path,
+          keyBytes: keyBytes,
+          noncePrefix: header.noncePrefix,
+          videoId: videoId,
+        ),
+      );
+      onProgress?.call(produced, produced);
+    } catch (_) {
+      if (await destination.exists()) {
+        try {
+          await destination.delete();
+        } catch (_) {
+          // Nothing useful to do; the caller treats the file as unusable.
+        }
+      }
+      rethrow;
+    }
+  }
 
+  /// The salt and nonce prefix of the container [file], checked for the magic,
+  /// the version and a plausible chunk size.
+  static Future<({Uint8List salt, Uint8List noncePrefix})> _readHeader(
+    File file,
+  ) async {
+    final input = await file.open();
     try {
       final header = await input.read(_headerLength);
-
+      if (header.length < _headerLength) {
+        throw const OfflineCipherException('file too short to be a container');
+      }
       for (var i = 0; i < kMagic.length; i++) {
         if (header[i] != kMagic[i]) {
           throw const OfflineCipherException('missing container magic');
@@ -348,10 +383,31 @@ class OfflineVideoCipher {
       if (chunkSize <= 0 || chunkSize > _maxFrameLength) {
         throw const OfflineCipherException('implausible chunk size');
       }
+      return (salt: salt, noncePrefix: noncePrefix);
+    } finally {
+      await input.close();
+    }
+  }
 
-      final key = await _fileKey(salt, videoId);
+  /// Opens every frame of [sourcePath] into [destinationPath]; the number of
+  /// plaintext bytes written. Runs on a background isolate, so it touches
+  /// nothing but its arguments.
+  static Future<int> _decryptFrames({
+    required String sourcePath,
+    required String destinationPath,
+    required List<int> keyBytes,
+    required Uint8List noncePrefix,
+    required String videoId,
+  }) async {
+    final source = File(sourcePath);
+    final totalCipherBytes = await source.length();
+    final key = SecretKey(keyBytes);
+    final input = await source.open();
+    RandomAccessFile? output;
 
-      output = await destination.open(mode: FileMode.write);
+    try {
+      await input.setPosition(_headerLength);
+      output = await File(destinationPath).open(mode: FileMode.write);
 
       var index = 0;
       var produced = 0;
@@ -399,23 +455,12 @@ class OfflineVideoCipher {
         produced += plain.length;
         index++;
         if (isFinal) sawFinal = true;
-        onProgress?.call(produced, produced);
       }
 
       if (!sawFinal) {
         throw const OfflineCipherException('no final frame');
       }
-    } catch (_) {
-      await output?.close();
-      output = null;
-      if (await destination.exists()) {
-        try {
-          await destination.delete();
-        } catch (_) {
-          // Nothing useful to do; the caller treats the file as unusable.
-        }
-      }
-      rethrow;
+      return produced;
     } finally {
       await input.close();
       await output?.close();
@@ -430,6 +475,280 @@ class OfflineVideoCipher {
     } catch (error) {
       // Not fatal — the next download overwrites it.
       debugPrint('[OfflineVideoCipher] could not remove partial file');
+    }
+  }
+}
+
+/// Where an interrupted download stopped: [done] of [total] pieces (HLS
+/// segments, or plaintext bytes of a direct file) are sealed in the first
+/// [length] bytes of the `.part` file, as [frames] frames.
+///
+/// Holds no secret: the salt and nonce prefix sit in the container header and
+/// the key is derived from the keystore, exactly as for a finished download.
+class OfflineDownloadCheckpoint {
+  const OfflineDownloadCheckpoint({
+    required this.videoId,
+    required this.done,
+    required this.total,
+    required this.length,
+    required this.frames,
+  });
+
+  final String videoId;
+  final int done;
+  final int total;
+  final int length;
+  final int frames;
+
+  Map<String, Object> toJson() => {
+    'v': 1,
+    'videoId': videoId,
+    'done': done,
+    'total': total,
+    'length': length,
+    'frames': frames,
+  };
+
+  static OfflineDownloadCheckpoint? tryParse(String text) {
+    try {
+      final json = jsonDecode(text);
+      if (json is! Map || json['v'] != 1) return null;
+      final done = json['done'], total = json['total'];
+      final length = json['length'], frames = json['frames'];
+      if (done is! int || total is! int || length is! int || frames is! int) {
+        return null;
+      }
+      if (done < 0 || frames < 0 || length < OfflineVideoCipher._headerLength) {
+        return null;
+      }
+      return OfflineDownloadCheckpoint(
+        videoId: (json['videoId'] ?? '').toString(),
+        done: done,
+        total: total,
+        length: length,
+        frames: frames,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Writes a version-2 container while the download arrives, so the lecture is
+/// encrypted piece by piece and no plain copy of it is ever written to disk.
+///
+/// The output goes to `<destination>.part`, renamed only by [finish]; after
+/// each piece [checkpoint] records how far it got, so a download that was
+/// interrupted (connection lost, app closed, phone restarted) carries on from
+/// there instead of starting over. The file reads exactly like one written by
+/// [OfflineVideoCipher.encryptFile].
+class OfflineVideoWriter {
+  OfflineVideoWriter._({
+    required this.destination,
+    required this.videoId,
+    required SecretKey key,
+    required Uint8List noncePrefix,
+    required RandomAccessFile output,
+    required int frames,
+    required int length,
+  }) : _key = key,
+       _noncePrefix = noncePrefix,
+       _output = output,
+       _frames = frames,
+       _length = length;
+
+  final File destination;
+  final String videoId;
+  final SecretKey _key;
+  final Uint8List _noncePrefix;
+  final RandomAccessFile _output;
+  int _frames;
+  int _length;
+  bool _sealed = false;
+  bool _closed = false;
+
+  static File partFileFor(File destination) => File('${destination.path}.part');
+  static File stateFileFor(File destination) =>
+      File('${destination.path}.part.state');
+
+  /// The checkpoint of an interrupted download of [videoId] into
+  /// [destination], or null when there is none worth resuming.
+  static Future<OfflineDownloadCheckpoint?> readCheckpoint(
+    File destination,
+    String videoId,
+  ) async {
+    try {
+      final state = stateFileFor(destination);
+      final part = partFileFor(destination);
+      if (!await state.exists() || !await part.exists()) return null;
+      final checkpoint = OfflineDownloadCheckpoint.tryParse(
+        await state.readAsString(),
+      );
+      if (checkpoint == null || checkpoint.videoId != videoId) return null;
+      if (await part.length() < checkpoint.length) return null;
+      return checkpoint;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Starts the container, or carries on from [resume] (from
+  /// [readCheckpoint]); anything past the checkpoint is cut off.
+  static Future<OfflineVideoWriter> open({
+    required OfflineVideoCipher cipher,
+    required File destination,
+    required String videoId,
+    OfflineDownloadCheckpoint? resume,
+  }) async {
+    final part = partFileFor(destination);
+    if (resume != null) {
+      try {
+        final header = await OfflineVideoCipher._readHeader(part);
+        final key = await cipher._fileKey(header.salt, videoId);
+        final output = await part.open(mode: FileMode.append);
+        await output.truncate(resume.length);
+        await output.setPosition(resume.length);
+        return OfflineVideoWriter._(
+          destination: destination,
+          videoId: videoId,
+          key: key,
+          noncePrefix: header.noncePrefix,
+          output: output,
+          frames: resume.frames,
+          length: resume.length,
+        );
+      } catch (_) {
+        // Unreadable: written by another install, or damaged. Start over.
+      }
+    }
+
+    final salt = Uint8List.fromList(
+      SecretKeyData.random(length: OfflineVideoCipher._saltLength).bytes,
+    );
+    final noncePrefix = Uint8List.fromList(
+      SecretKeyData.random(length: OfflineVideoCipher._noncePrefixLength).bytes,
+    );
+    final key = await cipher._fileKey(salt, videoId);
+    final output = await part.open(mode: FileMode.write);
+    final header = BytesBuilder(copy: false)
+      ..add(OfflineVideoCipher.kMagic)
+      ..addByte(OfflineVideoCipher.kFormatVersion)
+      ..add(salt)
+      ..add(noncePrefix)
+      ..add(OfflineVideoCipher._uint32be(OfflineVideoCipher.defaultChunkSize));
+    await output.writeFrom(header.toBytes());
+    final writer = OfflineVideoWriter._(
+      destination: destination,
+      videoId: videoId,
+      key: key,
+      noncePrefix: noncePrefix,
+      output: output,
+      frames: 0,
+      length: OfflineVideoCipher._headerLength,
+    );
+    try {
+      final state = stateFileFor(destination);
+      if (await state.exists()) await state.delete();
+    } catch (_) {}
+    return writer;
+  }
+
+  /// Sealed frames so far.
+  int get frames => _frames;
+
+  /// Bytes of the `.part` file so far.
+  int get length => _length;
+
+  /// Seals [plain] into one or more frames. With [isFinal] its last frame
+  /// closes the container (an empty [plain] still writes that final frame).
+  Future<void> add(List<int> plain, {bool isFinal = false}) async {
+    if (_sealed || _closed) throw StateError('container already closed');
+    const chunk = OfflineVideoCipher.defaultChunkSize;
+    if (plain.isEmpty) {
+      if (isFinal) await _frame(const <int>[], isFinal: true);
+      return;
+    }
+    for (var offset = 0; offset < plain.length; offset += chunk) {
+      final end = offset + chunk < plain.length ? offset + chunk : plain.length;
+      final piece = offset == 0 && end == plain.length
+          ? plain
+          : plain.sublist(offset, end);
+      await _frame(piece, isFinal: isFinal && end == plain.length);
+    }
+  }
+
+  Future<void> _frame(List<int> plain, {required bool isFinal}) async {
+    final box = await OfflineVideoCipher._aead.encrypt(
+      plain,
+      secretKey: _key,
+      nonce: OfflineVideoCipher._frameNonce(_noncePrefix, _frames),
+      aad: OfflineVideoCipher._frameAad(
+        index: _frames,
+        isFinal: isFinal,
+        videoId: videoId,
+      ),
+    );
+    final frameLength = box.cipherText.length + box.mac.bytes.length;
+    final bytes = BytesBuilder(copy: false)
+      ..add(OfflineVideoCipher._uint32be(frameLength))
+      ..add(box.cipherText)
+      ..add(box.mac.bytes);
+    await _output.writeFrom(bytes.toBytes());
+    _length += 4 + frameLength;
+    _frames++;
+    if (isFinal) _sealed = true;
+  }
+
+  /// Records that [done] of [total] pieces are on disk.
+  Future<void> checkpoint(int done, int total) async {
+    await _output.flush();
+    final state = stateFileFor(destination);
+    final temp = File('${state.path}.tmp');
+    await temp.writeAsString(
+      jsonEncode(
+        OfflineDownloadCheckpoint(
+          videoId: videoId,
+          done: done,
+          total: total,
+          length: _length,
+          frames: _frames,
+        ).toJson(),
+      ),
+      flush: true,
+    );
+    await temp.rename(state.path);
+  }
+
+  /// Closes the `.part` file and keeps it with its checkpoint for a resume.
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    await _output.close();
+  }
+
+  /// Completes the container: it becomes [destination]. Its size.
+  Future<int> finish() async {
+    if (!_sealed) throw StateError('no final frame written');
+    await close();
+    if (await destination.exists()) await destination.delete();
+    await partFileFor(destination).rename(destination.path);
+    try {
+      final state = stateFileFor(destination);
+      if (await state.exists()) await state.delete();
+    } catch (_) {}
+    return _length;
+  }
+
+  /// Removes an unfinished download of [destination] and its checkpoint.
+  static Future<void> discard(File destination) async {
+    for (final file in [
+      partFileFor(destination),
+      stateFileFor(destination),
+      File('${stateFileFor(destination).path}.tmp'),
+    ]) {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
     }
   }
 }

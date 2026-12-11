@@ -33,6 +33,7 @@ import '../../../course_content/data/live_room_repository.dart';
 import '../../../course_content/data/models/live_room.dart';
 import '../../../community/data/models/post_model.dart';
 import '../../../community/presentation/screens/community_screen.dart';
+import '../../../community/presentation/widgets/subject_links_sheet.dart';
 import '../../../exams/data/exam_repository.dart';
 import '../../../exams/domain/usecases/exam_access_usecase.dart';
 import '../../../exams/models/quiz_models.dart';
@@ -990,6 +991,39 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        // The links of every enrolled subject (WhatsApp, Telegram…); the
+        // server can hide it (app config features.social_links).
+        if (AppConfigService().config.feature('social_links')) ...[
+          Semantics(
+            button: true,
+            label: 'home.subject_links_button'.tr(),
+            child: GestureDetector(
+              onTap: () => showSubjectLinksSheet(context),
+              child: Container(
+                height: 44,
+                width: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: const FaIcon(
+                  FontAwesomeIcons.users,
+                  color: Color(0xFF5A75FF),
+                  size: 19,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
         GestureDetector(
           onTap: () {
             Navigator.push(

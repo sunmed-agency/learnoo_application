@@ -235,7 +235,13 @@
     "continue_activation_required": "Activation is required for this lesson.",
     "continue_view_limit_reached": "You have reached this lesson's view limit.",
     "continue_activate_lesson": "Activate lesson",
-    "continue_not_available": "This lesson is not available yet."
+    "continue_not_available": "This lesson is not available yet.",
+    "subject_links_title": "Subject links",
+    "subject_links_hint": "The groups and channels of every subject you are enrolled in.",
+    "subject_links_empty": "No links yet for the subjects you are enrolled in.",
+    "subject_links_failed": "Could not load the links. Check your connection and try again.",
+    "subject_link_open": "Open",
+    "subject_links_button": "Subject links"
   },
   "course": {
     "course": "Course",
@@ -763,7 +769,8 @@
     "academic_required": "Please select your university, center and faculty",
     "error_picking_image": "Error picking image: {}",
     "device_transfers_remaining": "Device changes remaining: {} of {}",
-    "device_transfers_support": "To change devices after using both changes, contact administration or support."
+    "device_transfers_support": "To change devices after using both changes, contact administration or support.",
+    "facebook": "Facebook"
   },
   "press_back_again_to_exit": "Press back again to exit",
   "file_size": "File Size",

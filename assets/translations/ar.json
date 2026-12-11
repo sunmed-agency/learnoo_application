@@ -235,7 +235,13 @@
     "continue_activation_required": "تحتاج هذه المحاضرة إلى التفعيل.",
     "continue_view_limit_reached": "لقد وصلت إلى الحد الأقصى لمشاهدات هذه المحاضرة.",
     "continue_activate_lesson": "تفعيل الدرس",
-    "continue_not_available": "هذا الدرس غير متاح بعد."
+    "continue_not_available": "هذا الدرس غير متاح بعد.",
+    "subject_links_title": "لينكات المواد",
+    "subject_links_hint": "جروبات وقنوات كل مادة إنت مشترك فيها.",
+    "subject_links_empty": "لسه مفيش لينكات للمواد اللي إنت مشترك فيها.",
+    "subject_links_failed": "تعذّر تحميل اللينكات. اتأكد من النت وحاول تاني.",
+    "subject_link_open": "افتح",
+    "subject_links_button": "لينكات المواد"
   },
   "course": {
     "course": "دورة",
@@ -763,7 +769,8 @@
     "academic_required": "من فضلك اختر الجامعة والسنتر والكلية",
     "error_picking_image": "خطأ في اختيار الصورة: {}",
     "device_transfers_remaining": "مرات تغيير الجهاز المتبقية: {} من {}",
-    "device_transfers_support": "لتغيير الجهاز بعد استهلاك المرتين، يرجى التواصل مع الإدارة أو الدعم الفني."
+    "device_transfers_support": "لتغيير الجهاز بعد استهلاك المرتين، يرجى التواصل مع الإدارة أو الدعم الفني.",
+    "facebook": "فيسبوك"
   },
   "press_back_again_to_exit": "اضغط مرة أخرى للخروج",
   "file_size": "حجم الملف",

@@ -4,6 +4,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:learnoo/features/auth/data/auth_repository.dart';
 import 'package:learnoo/features/auth/presentation/screens/login_screen.dart';
 import 'package:learnoo/core/services/feature_manager.dart';
+import 'package:learnoo/core/services/app_config_service.dart';
+import 'package:learnoo/features/community/presentation/widgets/subject_links_sheet.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:learnoo/core/widgets/header_back_button.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:learnoo/features/support/presentation/screens/support_screen.dart';
@@ -61,16 +64,24 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
 
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF13151B) : const Color(0xFFFAFBFF),
-        body: const Center(child: CircularProgressIndicator(color: Color(0xFF5A75FF))),
+        backgroundColor: isDark
+            ? const Color(0xFF13151B)
+            : const Color(0xFFFAFBFF),
+        body: const Center(
+          child: CircularProgressIndicator(color: Color(0xFF5A75FF)),
+        ),
       );
     }
 
     final attributes = _userData?['attributes'];
-    final String firstName = (attributes?['first_name'] ?? attributes?['name'] ?? '').toString();
+    final String firstName =
+        (attributes?['first_name'] ?? attributes?['name'] ?? '').toString();
     final String lastName = (attributes?['last_name'] ?? '').toString();
-    final String fullName = lastName.isEmpty ? firstName : '$firstName $lastName';
-    final String phone = (attributes?['phone'] ?? attributes?['phone_number'] ?? '').toString();
+    final String fullName = lastName.isEmpty
+        ? firstName
+        : '$firstName $lastName';
+    final String phone =
+        (attributes?['phone'] ?? attributes?['phone_number'] ?? '').toString();
     final String email = (attributes?['email'] ?? '').toString();
     final String? userImageUrl = attributes?['image']?.toString();
     // The device the account is bound to, read-only — the web student profile
@@ -85,7 +96,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final deviceTransfers = DeviceTransferAllowance.fromAttributes(attributes);
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF13151B) : const Color(0xFFFAFBFF),
+      backgroundColor: isDark
+          ? const Color(0xFF13151B)
+          : const Color(0xFFFAFBFF),
       body: RefreshIndicator(
         onRefresh: _fetchProfile,
         color: const Color(0xFF5A75FF),
@@ -114,7 +127,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                       label: 'profile.downloads'.tr(),
                       onTap: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (context) => const DownloadsScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const DownloadsScreen(),
+                        ),
                       ),
                       isDark: isDark,
                     ),
@@ -124,7 +139,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                       label: 'profile.settings'.tr(),
                       onTap: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const SettingsScreen(),
+                        ),
                       ),
                       isDark: isDark,
                     ),
@@ -134,7 +151,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                       label: 'support.title'.tr(),
                       onTap: () => Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (context) => const SupportScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const SupportScreen(),
+                        ),
                       ),
                       isDark: isDark,
                     ),
@@ -216,8 +235,11 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                     ),
                     child: CircleAvatar(
                       radius: 50,
-                      backgroundColor: isDark ? const Color(0xFF262A36) : const Color(0xFFF0F2FF),
-                      backgroundImage: userImageUrl != null && userImageUrl.isNotEmpty
+                      backgroundColor: isDark
+                          ? const Color(0xFF262A36)
+                          : const Color(0xFFF0F2FF),
+                      backgroundImage:
+                          userImageUrl != null && userImageUrl.isNotEmpty
                           ? NetworkImage(userImageUrl)
                           : null,
                       child: userImageUrl == null || userImageUrl.isEmpty
@@ -264,7 +286,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1F2937),
+                  color: isDark
+                      ? const Color(0xFFF8FAFC)
+                      : const Color(0xFF1F2937),
                 ),
               ),
             ],
@@ -308,7 +332,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1F2937),
+                  color: isDark
+                      ? const Color(0xFFF8FAFC)
+                      : const Color(0xFF1F2937),
                 ),
               ),
               if (_featureManager.isProfileEditingEnabled)
@@ -318,7 +344,10 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                   label: Text('profile.edit'.tr()),
                   style: TextButton.styleFrom(
                     foregroundColor: const Color(0xFF5A75FF),
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
             ],
@@ -402,7 +431,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               value,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1F2937),
+                color: isDark
+                    ? const Color(0xFFF8FAFC)
+                    : const Color(0xFF1F2937),
                 fontSize: 14,
               ),
             ),
@@ -412,7 +443,12 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     );
   }
 
-  Widget _buildQRCodeCard(String name, String phone, String email, bool isDark) {
+  Widget _buildQRCodeCard(
+    String name,
+    String phone,
+    String email,
+    bool isDark,
+  ) {
     final qrData = 'Learnoo Student\nName: $name\nPhone: $phone\nEmail: $email';
 
     return Container(
@@ -508,7 +544,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF262A36) : const Color(0xFFF5F3FF),
+                color: isDark
+                    ? const Color(0xFF262A36)
+                    : const Color(0xFFF5F3FF),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Center(
@@ -525,7 +563,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1F2937),
+                color: isDark
+                    ? const Color(0xFFF8FAFC)
+                    : const Color(0xFF1F2937),
               ),
             ),
             const Spacer(),
@@ -540,7 +580,35 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     );
   }
 
+  /// "Contact us": the platform's own links, set from the server (app
+  /// config `contact`; an empty one has no button), plus the links of the
+  /// student's subjects. Nothing is drawn when there is nothing to open.
   Widget _buildConnectWithUs(bool isDark) {
+    final config = AppConfigService().config;
+    const styles = <String, (FaIconData, Color)>{
+      'whatsapp': (FontAwesomeIcons.whatsapp, Color(0xFF22C55E)),
+      'telegram': (FontAwesomeIcons.telegram, Color(0xFF3B82F6)),
+      'facebook': (FontAwesomeIcons.facebook, Color(0xFF1877F2)),
+      'website': (FontAwesomeIcons.globe, Color(0xFFF87171)),
+    };
+    final buttons = <Widget>[
+      for (final name in AppConfig.contactNames)
+        if (config.contactLinks[name] case final link?)
+          _buildSocialButton(
+            styles[name]!.$1,
+            'profile.$name'.tr(),
+            styles[name]!.$2,
+            onTap: () => _openContactLink(link),
+          ),
+      if (config.feature('social_links'))
+        _buildSocialButton(
+          FontAwesomeIcons.users,
+          'home.subject_links_button'.tr(),
+          const Color(0xFF5A75FF),
+          onTap: () => showSubjectLinksSheet(context),
+        ),
+    ];
+    if (buttons.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -555,42 +623,60 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         const SizedBox(height: 16),
         Row(
           children: [
-            _buildSocialButton(FontAwesomeIcons.whatsapp, 'profile.whatsapp'.tr(), const Color(0xFF22C55E)),
-            const SizedBox(width: 8),
-            _buildSocialButton(FontAwesomeIcons.telegram, 'profile.telegram'.tr(), const Color(0xFF3B82F6)),
-            const SizedBox(width: 8),
-            _buildSocialButton(FontAwesomeIcons.globe, 'profile.website'.tr(), const Color(0xFFF87171)),
+            for (var i = 0; i < buttons.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              buttons[i],
+            ],
           ],
         ),
       ],
     );
   }
 
-  Widget _buildSocialButton(dynamic icon, String label, Color color) {
+  Future<void> _openContactLink(String link) async {
+    final uri = Uri.tryParse(link);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  Widget _buildSocialButton(
+    dynamic icon,
+    String label,
+    Color color, {
+    VoidCallback? onTap,
+  }) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            FaIcon(
-              icon is FaIconData ? icon : FontAwesomeIcons.globe,
-              color: Colors.white,
-              size: 20,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: const TextStyle(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            children: [
+              FaIcon(
+                icon is FaIconData ? icon : FontAwesomeIcons.globe,
                 color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                size: 20,
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -609,7 +695,9 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFFF4B4B)),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFFF4B4B),
+            ),
             child: Text('profile.logout'.tr()),
           ),
         ],
@@ -634,9 +722,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              result['message'] ?? 'auth.login_failed'.tr(),
-            ),
+            content: Text(result['message'] ?? 'auth.login_failed'.tr()),
           ),
         );
       }
@@ -652,9 +738,13 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         label: Text('profile.logout'.tr()),
         style: TextButton.styleFrom(
           foregroundColor: const Color(0xFFFF4B4B),
-          backgroundColor: isDark ? const Color(0xFF2A1B1E) : const Color(0xFFFFF1F1),
+          backgroundColor: isDark
+              ? const Color(0xFF2A1B1E)
+              : const Color(0xFFFFF1F1),
           padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
         ),
       ),
@@ -688,8 +778,6 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
       MaterialPageRoute(builder: (_) => const MainScreen()),
       (route) => false,
     );
-    navigator.push(
-      MaterialPageRoute(builder: (_) => const MyProfileScreen()),
-    );
+    navigator.push(MaterialPageRoute(builder: (_) => const MyProfileScreen()));
   }
 }

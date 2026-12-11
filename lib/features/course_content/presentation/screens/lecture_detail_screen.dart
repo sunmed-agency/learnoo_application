@@ -773,6 +773,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// position the screen was opened at (a mid-stream recovery).
   Duration? _pendingResumePosition;
 
+  /// The decrypted copy this screen plays a downloaded lesson from; deleted
+  /// with the screen ([EncryptedVideoService.deletePlaybackCopies]).
+  String? _offlinePlaybackPath;
+
   /// Mid-stream failures recovered on the current source, so a stream that
   /// keeps dying cannot loop forever.
   int _playbackRecoveries = 0;
@@ -2228,6 +2232,13 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   }
 
   Future<void> _initializeVideoPlayer() async {
+    // A downloaded lesson has no URL to load: its retry, timeout and
+    // recovery paths rebuild the player from the decrypted download (the
+    // watch session carries on; no view is counted twice).
+    if (_isOfflineMode) {
+      await _initializeOfflineVideo();
+      return;
+    }
     if (_videoUrl.isEmpty) return;
     // A recovery, a fallback, a timeout and the retry button can all ask for
     // a player within the same moment. Only the last request builds one; an
@@ -2755,12 +2766,16 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       // screen used to XOR the bytes inline with a key handed in through the
       // widget, which both duplicated the crypto in the UI layer and could not
       // read an authenticated download at all.
-      final decryptedPath = await _encryptedVideoService.getDecryptedVideoPath(
-        videoId,
-      );
+      // A rebuild (retry, stall recovery) plays the copy already prepared
+      // for this screen instead of decrypting the whole lesson again.
+      final prepared = _offlinePlaybackPath;
+      final decryptedPath = prepared != null && await File(prepared).exists()
+          ? prepared
+          : await _encryptedVideoService.getDecryptedVideoPath(videoId);
       if (decryptedPath == null) {
         throw Exception('course.offline_video_decrypt_failed'.tr());
       }
+      _offlinePlaybackPath = decryptedPath;
       final tempFile = File(decryptedPath);
 
       _videoHandler.onPositionChanged = (position, duration) {
@@ -2817,7 +2832,12 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         }
       });
 
-      if (widget.initialPosition > 0) {
+      // A rebuilt player goes back to where the lesson had reached.
+      final resumeAt = _pendingResumePosition;
+      _pendingResumePosition = null;
+      if (resumeAt != null && resumeAt > Duration.zero) {
+        await _betterPlayerController?.seekTo(resumeAt);
+      } else if (widget.initialPosition > 0) {
         await _betterPlayerController!.seekTo(
           Duration(seconds: widget.initialPosition),
         );

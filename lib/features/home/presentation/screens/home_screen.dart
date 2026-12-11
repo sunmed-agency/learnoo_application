@@ -284,7 +284,9 @@ class _HomeScreenState extends State<HomeScreen> {
           (a, b) => b.attributes.createdAt.compareTo(a.attributes.createdAt));
 
       setState(() {
-        _latestPosts = posts.take(3).toList();
+        _latestPosts = posts
+            .take(AppConfigService().config.limit('latest_posts'))
+            .toList();
         _isLatestPostsLoading = false;
       });
     } catch (e) {
@@ -379,7 +381,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ..sort((a, b) => b.startTime.compareTo(a.startTime));
 
         setState(() {
-          _latestExams = upcoming.take(3).toList();
+          _latestExams = upcoming
+              .take(AppConfigService().config.limit('latest_exams'))
+              .toList();
           _isLatestExamsLoading = false;
         });
       } else if (mounted) {
@@ -3070,7 +3074,9 @@ class _HomeScreenState extends State<HomeScreen> {
       physics: const BouncingScrollPhysics(),
       clipBehavior: Clip.none,
       child: Row(
-        children: _libraries.take(5).map((library) {
+        children: _libraries
+            .take(AppConfigService().config.limit('libraries'))
+            .map((library) {
           final attributes = library['attributes'] ?? {};
           final title = attributes['title']?.toString() ?? 'common.untitled'.tr();
           final price = attributes['price']?.toString() ?? '0';
@@ -3106,7 +3112,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildLibraryShimmerCard() {
     return Container(
-      width: 280,
+      width: 190,
+      height: 300,
       margin: const EdgeInsetsDirectional.only(end: 16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -3116,51 +3123,24 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Shimmer.fromColors(
         baseColor: Colors.grey[300]!,
         highlightColor: Colors.grey[100]!,
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              width: 80,
-              height: 100,
+              height: 220,
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.horizontal(
-                  left: Radius.circular(16),
-                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      height: 16,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      width: 60,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      width: 80,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ],
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Container(
+                width: 140,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
             ),
@@ -3170,6 +3150,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// A booklet card like the platform's "مكتبتي": the cover is the card,
+  /// locked ones are dimmed with a lock, the title and action sit under it.
   Widget _buildLibraryCard({
     required String title,
     required String price,
@@ -3177,53 +3159,73 @@ class _HomeScreenState extends State<HomeScreen> {
     required bool requiresCode,
     required dynamic library,
   }) {
-    return Container(
-      width: 280,
-      margin: const EdgeInsetsDirectional.only(end: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF1F1F1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    void open() {
+      if (requiresCode) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => UnlockMaterialScreen(library: library),
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: const BorderRadius.horizontal(
-              left: Radius.circular(16),
+        );
+      } else {
+        _openLibraryPdf(library);
+      }
+    }
+
+    return GestureDetector(
+      onTap: open,
+      child: Container(
+        width: 190,
+        margin: const EdgeInsetsDirectional.only(end: 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFF1F1F1)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
-            child: CachedNetworkImage(
-              imageUrl: imageUrl,
-              width: 80,
-              height: 100,
-              fit: BoxFit.cover,
-              memCacheWidth: 160,
-              memCacheHeight: 200,
-              placeholder: (context, url) => Container(
-                width: 80,
-                height: 100,
-                color: const Color(0xFFF3F4F6),
-                child: const Icon(Icons.book, color: Color(0xFF9CA3AF)),
-              ),
-              errorWidget: (context, url, error) {
-                return Container(
-                  width: 80,
-                  height: 100,
-                  color: const Color(0xFFF3F4F6),
-                  child: const Icon(Icons.book, color: Color(0xFF9CA3AF)),
-                );
-              },
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                CoverImage(
+                  url: imageUrl,
+                  title: title,
+                  height: 220,
+                  icon: Icons.menu_book_rounded,
+                  cacheWidth: 380,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(16),
+                  ),
+                ),
+                if (requiresCode)
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(16),
+                        ),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.lock_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3239,46 +3241,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 8),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        price,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                          color: Color(0xFF5A75FF),
+                      Expanded(
+                        child: Text(
+                          price,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: Color(0xFF5A75FF),
+                          ),
                         ),
                       ),
-                      GestureDetector(
-                        onTap: () {
-                          if (requiresCode) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) =>
-                                    UnlockMaterialScreen(library: library),
-                              ),
-                            );
-                          } else {
-                            _openLibraryPdf(library);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2137D6),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            requiresCode ? 'common.unlock'.tr() : 'common.open'.tr(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2137D6),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          requiresCode
+                              ? 'common.unlock'.tr()
+                              : 'common.open'.tr(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
                           ),
                         ),
                       ),
@@ -3287,8 +3279,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -3318,7 +3310,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return Column(
-      children: _liveClasses.take(3).map((liveClass) {
+      children: _liveClasses
+          .take(AppConfigService().config.limit('live_classes'))
+          .map((liveClass) {
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: _buildLiveClassCard(liveRoom: liveClass),

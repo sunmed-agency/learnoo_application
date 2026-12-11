@@ -15,6 +15,7 @@ import '../../../../core/widgets/video_thumbnail_widget.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/models/live_room.dart' as lr;
 import '../../../../core/services/student_scope.dart';
+import '../../../../core/services/app_config_service.dart';
 import '../../../../core/utils/coerce.dart';
 import '../../domain/chapter_access.dart';
 import '../../services/attachment_permission_service.dart';
@@ -64,6 +65,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   final _communityRepository = CommunityRepository();
   final _libraryRepository = LibraryRepository();
   late TabController _tabController;
+
+  /// Tabs in the order the server set (the platform's order by default).
+  late final List<String> _tabs = AppConfigService().config.courseTabs;
 
   bool _isLoadingLectures = true;
   bool _isLoadingExams = true;
@@ -226,9 +230,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   @override
   void initState() {
     super.initState();
-    // Six tabs, in the same order as the web: lectures, exams, notes, live,
-    // community, library.
-    _tabController = TabController(length: 6, vsync: this);
+    // The tabs and their order come from the server (app config), so they
+    // match the platform and can change without a release.
+    _tabController = TabController(length: _tabs.length, vsync: this);
     _loadData();
     _loadCurrentUserId();
     _loadScope();
@@ -1153,16 +1157,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                _isLoadingLectures
-                    ? _buildLecturesSkeleton()
-                    : _buildLecturesTab(),
-                _buildExamsTab(),
-                _buildNotesTab(),
-                _buildLiveTab(),
-                _buildCommunityTab(),
-                _buildLibraryTab(),
-              ],
+              children: [for (final tab in _tabs) _tabView(tab)],
             ),
           ),
         ],
@@ -1634,40 +1629,47 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
         indicatorPadding: EdgeInsets.zero,
         isScrollable: true,
         tabAlignment: TabAlignment.start,
-        tabs: [
-          Tab(
-            text: _lectures.isNotEmpty
-                ? '${'course.lectures_and_pdf'.tr()} (${_lectures.length})'
-                : 'course.lectures_and_pdf'.tr(),
-          ),
-          Tab(
-            text: _exams.isNotEmpty
-                ? '${'course.exams'.tr()} (${_exams.length})'
-                : 'course.exams'.tr(),
-          ),
-          Tab(
-            text: _notes.isNotEmpty
-                ? '${'course.notes'.tr()} (${_notes.length})'
-                : 'course.notes'.tr(),
-          ),
-          Tab(
-            text: _liveRooms.isNotEmpty
-                ? '${'course.live'.tr()} (${_liveRooms.length})'
-                : 'course.live'.tr(),
-          ),
-          Tab(
-            text: (_socialLinks.isNotEmpty || _posts.isNotEmpty)
-                ? '${'course.community'.tr()} (${_socialLinks.length + _posts.length})'
-                : 'course.community'.tr(),
-          ),
-          Tab(
-            text: _libraryItems.isNotEmpty
-                ? '${'course.library'.tr()} (${_libraryItems.length})'
-                : 'course.library'.tr(),
-          ),
-        ],
+        tabs: [for (final tab in _tabs) Tab(text: _tabLabel(tab))],
       ),
     );
+  }
+
+  Widget _tabView(String tab) {
+    switch (tab) {
+      case 'exams':
+        return _buildExamsTab();
+      case 'notes':
+        return _buildNotesTab();
+      case 'live':
+        return _buildLiveTab();
+      case 'community':
+        return _buildCommunityTab();
+      case 'library':
+        return _buildLibraryTab();
+      default:
+        return _isLoadingLectures
+            ? _buildLecturesSkeleton()
+            : _buildLecturesTab();
+    }
+  }
+
+  String _tabLabel(String tab) {
+    String counted(String key, int count) =>
+        count > 0 ? '${key.tr()} ($count)' : key.tr();
+    switch (tab) {
+      case 'exams':
+        return counted('course.exams', _exams.length);
+      case 'notes':
+        return counted('course.notes', _notes.length);
+      case 'live':
+        return counted('course.live', _liveRooms.length);
+      case 'community':
+        return counted('course.community', _socialLinks.length + _posts.length);
+      case 'library':
+        return counted('course.library', _libraryItems.length);
+      default:
+        return counted('course.lectures_and_pdf', _lectures.length);
+    }
   }
   Widget _buildLecturesSkeleton() {
     return ListView.builder(
@@ -1751,6 +1753,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     );
   }
 
+  /// The lecture's `thumbnail`, or null when it has none.
+  String? _lectureThumbnail(dynamic lecture) {
+    if (lecture is! Map) return null;
+    final attributes = lecture['attributes'];
+    final value = attributes is Map ? attributes['thumbnail'] : null;
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty || text == 'null' ? null : text;
+  }
+
   Widget _buildChapterItem(int index, String title, dynamic lecture) {
     bool isExpanded = _isExpanded.length > index ? _isExpanded[index] : false;
     // The web hides chapters whose `schedule` is still in the future.
@@ -1787,22 +1798,35 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  // Tree structure indicator
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: isExpanded
-                          ? const Color(0xFF5A75FF).withValues(alpha: 0.1)
-                          : const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(8),
+                  // The section image, like the platform; the folder icon
+                  // only when the teacher has not added one.
+                  if (_lectureThumbnail(lecture) case final thumbnail?)
+                    CoverImage(
+                      url: thumbnail,
+                      title: title,
+                      width: 96,
+                      height: 56,
+                      showTitle: false,
+                      cacheWidth: 192,
+                      borderRadius: BorderRadius.circular(10),
+                    )
+                  else
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: isExpanded
+                            ? const Color(0xFF5A75FF).withValues(alpha: 0.1)
+                            : const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        isExpanded ? Icons.folder_open : Icons.folder,
+                        color:
+                            isExpanded ? const Color(0xFF5A75FF) : Colors.grey,
+                        size: 18,
+                      ),
                     ),
-                    child: Icon(
-                      isExpanded ? Icons.folder_open : Icons.folder,
-                      color: isExpanded ? const Color(0xFF5A75FF) : Colors.grey,
-                      size: 18,
-                    ),
-                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

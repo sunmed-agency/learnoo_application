@@ -29,6 +29,10 @@ class AppConfig {
     this.watermarkMoveSeconds = defaultWatermarkMoveSeconds,
     this.otpResendSeconds = defaultOtpResendSeconds,
     this.homeSections = defaultHomeSections,
+    this.limits = defaultLimits,
+    this.courseTabs = defaultCourseTabs,
+    this.disabledFeatures = const {},
+    this.contactLinks = const {},
     this.textsAr = const {},
     this.textsEn = const {},
   });
@@ -77,6 +81,49 @@ class AppConfig {
     'libraries',
   ];
 
+  /// How many items each home section shows, and the allowed range.
+  static const Map<String, int> defaultLimits = {
+    'continue_watching': 10,
+    'latest_exams': 3,
+    'latest_posts': 3,
+    'libraries': 5,
+    'live_classes': 3,
+  };
+  static const Map<String, List<int>> limitRanges = {
+    'continue_watching': [1, 30],
+    'latest_exams': [1, 20],
+    'latest_posts': [1, 20],
+    'libraries': [1, 30],
+    'live_classes': [1, 20],
+  };
+
+  /// Course page tabs in the platform's order; one not listed is hidden.
+  static const List<String> defaultCourseTabs = [
+    'lectures',
+    'exams',
+    'community',
+    'live',
+    'notes',
+    'library',
+  ];
+
+  /// Newer parts of the app the server can turn off.
+  static const Set<String> knownFeatures = {
+    'social_links',
+    'lesson_tabs',
+    'exam_sections',
+    'countdown_tiles',
+    'background_downloads',
+  };
+
+  /// The profile's "contact us" buttons.
+  static const List<String> contactNames = [
+    'whatsapp',
+    'telegram',
+    'website',
+    'facebook',
+  ];
+
   static const AppConfig defaults = AppConfig();
 
   final bool maintenanceEnabled;
@@ -110,6 +157,22 @@ class AppConfig {
 
   /// Home sections in the order to draw them; one not listed is hidden.
   final List<String> homeSections;
+
+  /// Items per home section, by section name.
+  final Map<String, int> limits;
+
+  /// Course page tabs in the order to draw them.
+  final List<String> courseTabs;
+
+  /// Features the server turned off; every other one is on.
+  final Set<String> disabledFeatures;
+
+  /// "Contact us" links by name; a missing one hides its button.
+  final Map<String, String> contactLinks;
+
+  int limit(String section) => limits[section] ?? defaultLimits[section] ?? 3;
+
+  bool feature(String name) => !disabledFeatures.contains(name);
 
   /// Replacement texts by dotted translation key.
   final Map<String, String> textsAr;
@@ -145,6 +208,10 @@ class AppConfig {
     final auth = _map(data['auth']);
     final home = _map(data['home']);
     final texts = _map(data['texts']);
+    final limits = _map(data['limits']);
+    final course = _map(data['course']);
+    final features = _map(data['features']);
+    final contact = _map(data['contact']);
 
     return AppConfig(
       maintenanceEnabled: _bool(maintenance['enabled']),
@@ -199,6 +266,24 @@ class AppConfig {
         600,
       ),
       homeSections: _sections(home['sections']),
+      limits: Map.unmodifiable({
+        for (final entry in defaultLimits.entries)
+          entry.key: _int(
+            limits[entry.key],
+            entry.value,
+            limitRanges[entry.key]![0],
+            limitRanges[entry.key]![1],
+          ),
+      }),
+      courseTabs: _names(course['tabs'], defaultCourseTabs),
+      disabledFeatures: Set.unmodifiable({
+        for (final name in knownFeatures)
+          if (features.containsKey(name) && !_bool(features[name])) name,
+      }),
+      contactLinks: Map.unmodifiable({
+        for (final name in contactNames)
+          name: ?_link(contact[name]),
+      }),
       textsAr: _texts(texts['ar']),
       textsEn: _texts(texts['en']),
     );
@@ -256,6 +341,25 @@ class AppConfig {
       }
     }
     return kept.isEmpty ? defaultHomeSections : List.unmodifiable(kept);
+  }
+
+  static List<String> _names(Object? value, List<String> known) {
+    if (value is! List) return known;
+    final kept = <String>[];
+    for (final item in value) {
+      if (item is String && known.contains(item) && !kept.contains(item)) {
+        kept.add(item);
+      }
+    }
+    return kept.isEmpty ? known : List.unmodifiable(kept);
+  }
+
+  static String? _link(Object? value) {
+    if (value is! String) return null;
+    final text = value.trim();
+    final uri = Uri.tryParse(text);
+    if (text.isEmpty || text.length > 500 || uri == null) return null;
+    return uri.scheme == 'https' || uri.scheme == 'http' ? text : null;
   }
 
   static Map<String, String> _texts(Object? value) {

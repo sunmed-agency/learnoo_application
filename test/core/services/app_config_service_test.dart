@@ -335,4 +335,37 @@ void main() {
       expect(calls, 3);
     });
   });
+
+  group('limits, course tabs, features and contact links', () {
+    test('missing values are the defaults', () {
+      final config = AppConfig.tryParse({'version': 1})!;
+      expect(config.limit('continue_watching'), 10);
+      expect(config.limit('libraries'), 5);
+      expect(config.courseTabs, AppConfig.defaultCourseTabs);
+      expect(config.feature('lesson_tabs'), isTrue);
+      expect(config.contactLinks, isEmpty);
+    });
+
+    test('values are read, clamped and checked', () {
+      final config = AppConfig.tryParse({
+        'limits': {'continue_watching': 99, 'libraries': 'x', 'latest_exams': 4},
+        'course': {
+          'tabs': ['live', 'nope', 'lectures', 'live'],
+        },
+        'features': {'lesson_tabs': false, 'social_links': true, 'unknown': false},
+        'contact': {
+          'whatsapp': 'https://wa.me/20100',
+          'telegram': 'javascript:alert(1)',
+          'website': '',
+        },
+      })!;
+      expect(config.limit('continue_watching'), 30);
+      expect(config.limit('libraries'), 5);
+      expect(config.limit('latest_exams'), 4);
+      expect(config.courseTabs, ['live', 'lectures']);
+      expect(config.feature('lesson_tabs'), isFalse);
+      expect(config.feature('social_links'), isTrue);
+      expect(config.contactLinks, {'whatsapp': 'https://wa.me/20100'});
+    });
+  });
 }

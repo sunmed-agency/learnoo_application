@@ -14,7 +14,11 @@ class DynamicThemeService extends ChangeNotifier {
   final FeatureManager _featureManager = FeatureManager();
   bool _isInitialized = false;
 
-  ThemeMode _themeMode = ThemeMode.system;
+  /// Light unless the student turns dark mode on in settings. Following the
+  /// phone's setting put a dark theme under screens that are drawn white,
+  /// so on a phone in dark mode the search, email and password boxes showed
+  /// up black on white pages.
+  ThemeMode _themeMode = ThemeMode.light;
   ThemeData? _cachedTheme;
   ThemeData? _cachedDarkTheme;
 
@@ -34,7 +38,7 @@ class DynamicThemeService extends ChangeNotifier {
       } else if (savedMode == 'light') {
         _themeMode = ThemeMode.light;
       } else {
-        _themeMode = ThemeMode.system;
+        _themeMode = ThemeMode.light;
       }
     } catch (e) {
       debugPrint('Error loading saved theme mode: $e');

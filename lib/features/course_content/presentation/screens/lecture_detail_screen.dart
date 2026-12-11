@@ -2934,9 +2934,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     return keywords.any((k) => lower.contains(k));
   }
 
+  /// Total minutes and seconds, as the server writes a lesson's duration
+  /// (87:42): dropping the hours showed a 1:27:42 lesson as 27:42.
   String _formatDuration(Duration duration) {
     String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
+    final minutes = twoDigits(duration.inMinutes);
     final seconds = twoDigits(duration.inSeconds.remainder(60));
     return '$minutes:$seconds';
   }

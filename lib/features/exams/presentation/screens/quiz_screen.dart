@@ -16,6 +16,7 @@ import '../../../../core/widgets/header_back_button.dart';
 import '../../../../core/widgets/watermark_wrapper.dart';
 import '../../../../core/widgets/image_preview_screen.dart';
 import '../../../../core/services/feature_manager.dart';
+import '../../../../core/services/app_config_service.dart';
 import '../../../../core/services/screen_protection_service.dart';
 import '../../../auth/data/auth_repository.dart';
 
@@ -1063,6 +1064,46 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                                     ],
                                   ),
                                   const SizedBox(height: 16),
+                                  // The section's shared image and title
+                                  // above each of its questions.
+                                  if (currentQuestion.section case final section?
+                                      when AppConfigService().config.feature(
+                                        'exam_sections',
+                                      )) ...[
+                                    if (section.title.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 10),
+                                        child: Row(
+                                          children: [
+                                            const FaIcon(
+                                              FontAwesomeIcons.layerGroup,
+                                              size: 13,
+                                              color: Color(0xFF3451E5),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                section.title,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF3451E5),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    if (section.hasImage) ...[
+                                      _buildImageCard(
+                                        section.image!,
+                                        'exams.section_image'.tr(),
+                                        heroTag:
+                                            'section_image_${section.id}_$_currentQuestionIndex',
+                                      ),
+                                      const SizedBox(height: 16),
+                                    ],
+                                  ],
                                   // Question Text
                                   Text(
                                     currentQuestion.text,
@@ -1420,7 +1461,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
   }
 
   // Modern Image Card Display
-  Widget _buildImageCard(String imageUrl, String? caption) {
+  Widget _buildImageCard(String imageUrl, String? caption, {String? heroTag}) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1438,7 +1479,7 @@ class _QuizScreenState extends State<QuizScreen> with WidgetsBindingObserver {
                 MaterialPageRoute(
                   builder: (context) => ImagePreviewScreen(
                     imageUrl: imageUrl,
-                    heroTag: 'question_image_$_currentQuestionIndex',
+                    heroTag: heroTag ?? 'question_image_$_currentQuestionIndex',
                   ),
                 ),
               );

@@ -505,6 +505,12 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
                   ),
                 ),
 
+                // The section's shared image (a passage, a figure…).
+                if (question.section case final section? when section.hasImage) ...[
+                  const SizedBox(height: 12),
+                  _ReviewImage(url: section.image!, maxHeight: 260),
+                ],
+
                 // Question image
                 if (question.hasImage) ...[
                   const SizedBox(height: 12),

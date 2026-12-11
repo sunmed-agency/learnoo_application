@@ -244,6 +244,31 @@ class Chapter {
   }
 }
 
+/// A section ("قسم") of an exam: questions that share one image (a passage,
+/// a figure, a table), shown above each of them, like the platform.
+class QuizSection {
+  final String id;
+  final String title;
+  final String? image;
+
+  const QuizSection({required this.id, required this.title, this.image});
+
+  bool get hasImage => image != null && image!.isNotEmpty;
+
+  /// Null when [value] is not a section with a title or an image.
+  static QuizSection? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final title = value['title']?.toString().trim() ?? '';
+    final image = readExamMediaUrl(value, const ['image', 'image_url']);
+    if (title.isEmpty && (image == null || image.isEmpty)) return null;
+    return QuizSection(
+      id: value['id']?.toString() ?? '',
+      title: title,
+      image: image,
+    );
+  }
+}
+
 // Quiz Question Model
 class QuizQuestion {
   final String id;
@@ -251,6 +276,9 @@ class QuizQuestion {
   final int quizId;
   final String text;
   final String? image; // URL for question image
+
+  /// The section this question belongs to (its shared image), if any.
+  final QuizSection? section;
   final num score;
   final String type; // 'single_choice', 'multiple_choice', 'true_false', 'short_answer'
   final bool autoCorrect;
@@ -266,6 +294,7 @@ class QuizQuestion {
     required this.quizId,
     required this.text,
     this.image,
+    this.section,
     required this.score,
     required this.type,
     required this.autoCorrect,
@@ -298,6 +327,7 @@ class QuizQuestion {
       // Same field the website reads (`attributes.image`); the attempt-result
       // payload names it `image_url`. Relative paths are made absolute.
       image: readExamMediaUrl(attributes, const ['image', 'image_url']),
+      section: QuizSection.tryParse(attributes['section']),
       score: _coerceScore(attributes['score']),
       type: attributes['type']?.toString() ?? 'single_choice',
       autoCorrect: coerceFlagOrNull(attributes['auto_correct']) ?? true,

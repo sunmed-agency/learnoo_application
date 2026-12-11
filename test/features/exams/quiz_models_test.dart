@@ -126,4 +126,25 @@ void main() {
       expect(quiz.owningCourseIds, isEmpty);
     });
   });
+
+  group('QuizQuestion.section', () {
+    test('reads the shared section image and title', () {
+      final q = QuizQuestion.fromJson({
+        'id': '5',
+        'attributes': {
+          'text': 'Q',
+          'section_id': 3,
+          'section': {'id': 3, 'title': 'Passage 1', 'image': 'https://cdn.test/s.png', 'order': 1},
+        },
+      });
+      expect(q.section?.id, '3');
+      expect(q.section?.title, 'Passage 1');
+      expect(q.section?.hasImage, isTrue);
+    });
+
+    test('no section, or an empty one, is null', () {
+      expect(QuizQuestion.fromJson({'id': '1', 'attributes': {'text': 'Q', 'section': null}}).section, isNull);
+      expect(QuizQuestion.fromJson({'id': '1', 'attributes': {'text': 'Q', 'section': {'id': 2, 'title': ' '}}}).section, isNull);
+    });
+  });
 }

@@ -725,7 +725,8 @@
     "network_error": "خطأ في الاتصال. تحقق من الإنترنت وحاول مرة أخرى.",
     "invalid_activation_code": "كود التفعيل غير صحيح. يرجى المحاولة مرة أخرى.",
     "countdown_days_hours_minutes": "{} يوم {} س {} د",
-    "label_course": "المادة"
+    "label_course": "المادة",
+    "section_image": "صورة القسم"
   },
   "profile": {
     "approved_device": "الجهاز المعتمد",

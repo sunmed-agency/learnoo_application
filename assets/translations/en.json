@@ -397,7 +397,7 @@
     "post_voice_note": "Post Voice Note",
     "recording": "Recording...",
     "tap_to_record": "Tap to record voice note",
-    "no_discussions_yet": "No discussions yet",
+    "no_discussions_yet": "No questions on this lesson yet.",
     "be_the_first_discussion": "Be the first to start a conversation!",
     "voice_question_linked": "Voice question linked to moment",
     "instructor": "Instructor",
@@ -504,7 +504,13 @@
     "has_exam": "Has exam",
     "video_not_ready": "Video not ready yet",
     "activate_to_access": "Activate to access",
-    "activate_course": "Activate Course"
+    "activate_course": "Activate Course",
+    "lessons_tab": "Lessons",
+    "now_playing": "Playing",
+    "lesson_open_from_course": "This lesson is locked. Open it from the course page.",
+    "open_discussions": "All discussions",
+    "voice_question": "Voice question",
+    "image_question": "Image question"
   },
   "exams": {
     "title": "Quizzes & Exams",

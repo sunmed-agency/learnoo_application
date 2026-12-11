@@ -59,6 +59,7 @@ import '../widgets/lecture_header.dart';
 import '../widgets/attachments_list.dart';
 import '../widgets/quizzes_list.dart';
 import '../widgets/discussion_panel.dart';
+import '../widgets/lesson_tabs_card.dart';
 import '../../../exams/presentation/screens/quiz_screen.dart';
 import 'pdf_reviewer_screen.dart';
 import '../../domain/chapter_access.dart';
@@ -3445,7 +3446,26 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                                 children: [
                                   _buildAskButton(),
                                   const SizedBox(height: 10),
-                                  _buildDiscussionsButton(),
+                                  // The platform's "Lessons / Discussions"
+                                  // card; offline (or switched off from the
+                                  // server) the discussions button alone.
+                                  if (widget.offlineVideoPath == null &&
+                                      AppConfigService().config.feature(
+                                        'lesson_tabs',
+                                      ))
+                                    LessonTabsCard(
+                                      lectureId: widget.lectureId,
+                                      currentChapterId: widget.chapterId,
+                                      courseLocked: _courseLocked,
+                                      discussions: _discussions,
+                                      onOpenDiscussions: () {
+                                        setState(() => _discussionTab = 'all');
+                                        _openAskMoment();
+                                      },
+                                      onOpenLesson: _openSiblingLesson,
+                                    )
+                                  else
+                                    _buildDiscussionsButton(),
                                   const SizedBox(height: 20),
                                   LectureHeader(
                                     lectureTitle: widget.lectureTitle,
@@ -4453,6 +4473,29 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   /// "Ask about this moment" captures the frame and jumps to the composer, so
   /// a student who only wants to read what others asked had no way in. The web
   /// player has the same pair of buttons, with the count on this one.
+  /// Opens another lesson of this lecture in place of this one, the same way
+  /// the course page opens it (the player here closes first).
+  void _openSiblingLesson(dynamic chapter) {
+    final attrs = chapterAttributes(chapter);
+    final chapterId = chapter is Map ? (chapter['id'] ?? '').toString() : '';
+    if (chapterId.isEmpty) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => LectureDetailScreen(
+          lectureId: widget.lectureId,
+          lectureTitle: widget.lectureTitle,
+          chapterId: chapterId,
+          chapterTitle: coerceString(attrs['title']) ??
+              'course.untitled_chapter'.tr(),
+          courseId: attrs['course_id']?.toString() ?? widget.courseId,
+          maxViews: int.tryParse(attrs['max_views']?.toString() ?? ''),
+          courseLocked: widget.courseLocked,
+        ),
+      ),
+    );
+  }
+
   Widget _buildDiscussionsButton() {
     final count = _discussions.length;
 

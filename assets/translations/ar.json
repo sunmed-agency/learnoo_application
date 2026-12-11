@@ -397,7 +397,7 @@
     "post_voice_note": "نشر الملاحظة الصوتية",
     "recording": "جارٍ التسجيل...",
     "tap_to_record": "انقر لتسجيل ملاحظة صوتية",
-    "no_discussions_yet": "لا توجد مناقشات بعد",
+    "no_discussions_yet": "لسه مفيش أسئلة على الدرس ده.",
     "be_the_first_discussion": "كن أول من يبدأ المحادثة!",
     "voice_question_linked": "سؤال صوتي مرتبط باللحظة",
     "instructor": "معلم",
@@ -504,7 +504,13 @@
     "has_exam": "يحتوي على امتحان",
     "video_not_ready": "الفيديو غير جاهز بعد",
     "activate_to_access": "فعّل للوصول",
-    "activate_course": "تفعيل المادة"
+    "activate_course": "تفعيل المادة",
+    "lessons_tab": "الدروس",
+    "now_playing": "شغّال",
+    "lesson_open_from_course": "الدرس ده مقفول. افتحه من صفحة الكورس.",
+    "open_discussions": "كل النقاشات",
+    "voice_question": "سؤال صوتي",
+    "image_question": "سؤال بصورة"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",

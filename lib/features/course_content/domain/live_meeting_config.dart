@@ -108,8 +108,12 @@ class LiveMeetingConfig {
     required Object roomId,
     required String displayName,
     required bool chatEnabled,
+    String? roomName,
+    String? jwt,
   }) => {
-    'roomName': ApiConstants.jitsiRoomName(roomId),
+    'roomName': roomName ?? ApiConstants.jitsiRoomName(roomId),
+    // The Jitsi server only admits people holding a token from the join endpoint.
+    'jwt': ?jwt,
     'configOverwrite': studentConfigOverwrite(chatEnabled: chatEnabled),
     'interfaceConfigOverwrite': studentInterfaceConfigOverwrite(
       chatEnabled: chatEnabled,

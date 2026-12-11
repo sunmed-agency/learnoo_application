@@ -10,6 +10,7 @@ import '../../../core/services/student_scope.dart';
 import '../../../core/utils/coerce.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/student_profile.dart';
+import 'models/live_join.dart';
 import 'models/live_room.dart';
 
 class LiveRoomRepository {
@@ -186,6 +187,46 @@ class LiveRoomRepository {
     } catch (e) {
       return {'success': false, 'message': 'course.connection_error'.tr(args: ['$e'])};
     }
+  }
+
+  /// The only way into a live session (`POST /v1/live-room/{id}/join`):
+  /// the server checks the student may join now and returns the room with
+  /// the token the Jitsi server asks for. Throws [LiveJoinRefused].
+  Future<LiveJoin> joinLiveRoom(String roomId) async {
+    final token = await getToken();
+    if (token == null) throw LiveJoinRefused(null, 'errors.no_token'.tr());
+
+    final url = Uri.parse(
+        '${ApiConstants.baseUrl}${ApiConstants.liveRooms}/${Uri.encodeComponent(roomId)}/join');
+    http.Response response;
+    try {
+      response = await http.post(url, headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      }).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw LiveJoinRefused(null, 'course.live_webview_failed'.tr());
+    }
+
+    dynamic body;
+    try {
+      body = jsonDecode(response.body);
+    } catch (_) {
+      body = null;
+    }
+    if (response.statusCode == 200 && body is Map && body['data'] is Map) {
+      final join = LiveJoin.fromJson(Map<String, dynamic>.from(body['data'] as Map));
+      if (join.room.isNotEmpty) return join;
+    }
+    final code = body is Map ? body['code']?.toString() : null;
+    const known = {'not_activated', 'not_started', 'join_closed', 'full', 'ended'};
+    throw LiveJoinRefused(
+      code,
+      known.contains(code)
+          ? 'course.live_join_$code'.tr()
+          : 'course.live_webview_failed'.tr(),
+    );
   }
 
   /// Unlocks a private live room with a code, like the website's

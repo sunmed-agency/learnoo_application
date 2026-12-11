@@ -9,11 +9,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
-import '../../../../core/network/api_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/header_back_button.dart';
 import '../../../auth/data/auth_repository.dart';
 import '../../../auth/domain/student_profile.dart';
+import '../../data/live_room_repository.dart';
+import '../../data/models/live_join.dart';
 import '../../data/models/live_room.dart';
 import '../../domain/live_meeting_config.dart';
 import '../widgets/live_tools_bar.dart';
@@ -37,9 +38,12 @@ import 'live_stream_screen.dart';
 /// stays fully interactive. The old [AbsorbPointer] barrier survives purely as a
 /// fallback for the case where the iframe document cannot be reached.
 class LiveStreamWebViewScreen extends StatefulWidget {
-  const LiveStreamWebViewScreen({super.key, required this.liveRoom});
+  const LiveStreamWebViewScreen({super.key, required this.liveRoom, this.joinLive});
 
   final LiveRoom liveRoom;
+
+  /// Asks the server to let the student in; tests hand in their own.
+  final Future<LiveJoin> Function(String roomId)? joinLive;
 
   @override
   State<LiveStreamWebViewScreen> createState() =>
@@ -73,6 +77,7 @@ class _LiveStreamWebViewScreenState extends State<LiveStreamWebViewScreen> {
   static const String _channelName = 'LearnooLive';
 
   final _authRepository = AuthRepository();
+  final _liveRepository = LiveRoomRepository();
 
   WebViewController? _controller;
   Timer? _startupTimer;
@@ -142,6 +147,17 @@ class _LiveStreamWebViewScreenState extends State<LiveStreamWebViewScreen> {
 
     try {
       await _requestMediaPermissions();
+      final LiveJoin join;
+      try {
+        join = await (widget.joinLive ?? _liveRepository.joinLiveRoom)(widget.liveRoom.id);
+      } on LiveJoinRefused catch (refused) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _error = refused.message;
+        });
+        return;
+      }
       final profile = await _loadProfile();
       if (!mounted) return;
 
@@ -153,8 +169,9 @@ class _LiveStreamWebViewScreenState extends State<LiveStreamWebViewScreen> {
           displayName: profile?.fullName.isNotEmpty == true
               ? profile!.fullName
               : 'common.student'.tr(),
+          join: join,
         ),
-        baseUrl: ApiConstants.jitsiServerUrl,
+        baseUrl: join.serverUrl,
       );
       if (!mounted) return;
 
@@ -412,18 +429,20 @@ class _LiveStreamWebViewScreenState extends State<LiveStreamWebViewScreen> {
   // The embedded page
   // ---------------------------------------------------------------------------
 
-  String _buildMeetingHtml({required String displayName}) {
+  String _buildMeetingHtml({required String displayName, required LiveJoin join}) {
     // The website's student `JitsiMeeting` options, built in one place so the
     // two clients cannot drift apart again.
     final options = LiveMeetingConfig.studentMeetingOptions(
       roomId: widget.liveRoom.id,
       displayName: displayName,
       chatEnabled: widget.liveRoom.enableChat,
+      roomName: join.room,
+      jwt: join.jwt,
     );
 
     final optionsJson = jsonEncode(options);
-    final domainJson = jsonEncode(ApiConstants.jitsiDomain);
-    final scriptUrl = '${ApiConstants.jitsiServerUrl}/external_api.js';
+    final domainJson = jsonEncode(join.domain);
+    final scriptUrl = '${join.serverUrl}/external_api.js';
 
     return '''
 <!DOCTYPE html>

@@ -4,10 +4,10 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:jitsi_meet_flutter_sdk/jitsi_meet_flutter_sdk.dart';
 
-import '../../../../core/network/api_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/data/auth_repository.dart';
 import '../../../auth/domain/student_profile.dart';
+import '../../data/live_room_repository.dart';
 import '../../data/models/live_room.dart';
 import '../../domain/live_meeting_config.dart';
 import 'live_stream_webview_screen.dart';
@@ -87,12 +87,15 @@ class _NativeLiveStreamScreenState extends State<NativeLiveStreamScreen> {
     });
 
     try {
+      // The Jitsi server only admits people holding a token from the join endpoint.
+      final join = await LiveRoomRepository().joinLiveRoom(widget.liveRoom.id);
       final profile = await _loadProfile();
       final chatEnabled = widget.liveRoom.enableChat;
 
       final options = JitsiMeetConferenceOptions(
-        serverURL: ApiConstants.jitsiServerUrl,
-        room: ApiConstants.jitsiRoomName(widget.liveRoom.id),
+        serverURL: join.serverUrl,
+        room: join.room,
+        token: join.jwt,
         // A student gets exactly the website's student `JitsiMeeting`
         // options (no pre-join screen, Learnoo's whiteboard server).
         configOverrides: widget.isHost

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:learnoo/features/course_content/data/models/live_join.dart';
 import 'package:learnoo/features/course_content/data/models/live_room.dart';
 import 'package:learnoo/features/course_content/presentation/screens/live_stream_webview_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,6 +30,7 @@ void main() {
           'id': '193',
           'attributes': {'title': 'Live test', 'enable_chat': true},
         }),
+        joinLive: (id) async => LiveJoin.fromJson({'domain': 'meet.learnoo.app', 'room': 'learnooroom$id', 'jwt': 'test-token'}),
       ),
     ));
     for (var i = 0; i < 10 && platform.controller.channel == null; i++) {

@@ -190,9 +190,9 @@ class LiveRoomRepository {
   }
 
   /// The only way into a live session (`POST /v1/live-room/{id}/join`):
-  /// the server checks the student may join now and returns the room with
-  /// the token the Jitsi server asks for. Throws [LiveJoinRefused].
-  Future<LiveJoin> joinLiveRoom(String roomId) async {
+  /// the server checks this person may join now and returns the LiveKit
+  /// server and token. Throws [LiveJoinRefused].
+  Future<LiveJoin> joinLiveRoom(String roomId, {int? breakout}) async {
     final token = await getToken();
     if (token == null) throw LiveJoinRefused(null, 'errors.no_token'.tr());
 
@@ -204,7 +204,7 @@ class LiveRoomRepository {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
-      }).timeout(const Duration(seconds: 20));
+      }, body: breakout == null ? null : jsonEncode({'breakout': breakout})).timeout(const Duration(seconds: 20));
     } catch (_) {
       throw LiveJoinRefused(null, 'course.live_webview_failed'.tr());
     }
@@ -217,16 +217,45 @@ class LiveRoomRepository {
     }
     if (response.statusCode == 200 && body is Map && body['data'] is Map) {
       final join = LiveJoin.fromJson(Map<String, dynamic>.from(body['data'] as Map));
-      if (join.room.isNotEmpty) return join;
+      if (join.url.isNotEmpty && join.token.isNotEmpty) return join;
     }
     final code = body is Map ? body['code']?.toString() : null;
-    const known = {'not_activated', 'not_started', 'join_closed', 'full', 'ended'};
+    const known = {'not_activated', 'not_started', 'join_closed', 'full', 'ended', 'removed', 'no_breakout', 'unavailable'};
     throw LiveJoinRefused(
       code,
       known.contains(code)
           ? 'course.live_join_$code'.tr()
           : 'course.live_webview_failed'.tr(),
     );
+  }
+
+  /// Polls of a live session (`GET /v1/live-room/{id}/polls`).
+  Future<List<LivePoll>> livePolls(String roomId) async {
+    final body = await _liveCall('GET', roomId, 'polls');
+    final data = body is Map ? body['data'] : null;
+    return data is List ? data.whereType<Map>().map((e) => LivePoll.fromJson(Map<String, dynamic>.from(e))).toList() : const [];
+  }
+
+  Future<LivePoll?> answerLivePoll(String roomId, int pollId, int option) async {
+    final body = await _liveCall('POST', roomId, 'polls/$pollId/answer', {'option': option});
+    final data = body is Map ? body['data'] : null;
+    return data is Map ? LivePoll.fromJson(Map<String, dynamic>.from(data)) : null;
+  }
+
+  Future<dynamic> _liveCall(String method, String roomId, String path, [Map<String, dynamic>? payload]) async {
+    final token = await getToken();
+    if (token == null) return null;
+    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.liveRooms}/${Uri.encodeComponent(roomId)}/$path');
+    final headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer $token'};
+    try {
+      final response = method == 'GET'
+          ? await http.get(url, headers: headers).timeout(const Duration(seconds: 20))
+          : await http.post(url, headers: headers, body: payload == null ? null : jsonEncode(payload)).timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      return jsonDecode(response.body);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Unlocks a private live room with a code, like the website's

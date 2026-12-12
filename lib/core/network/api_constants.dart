@@ -153,19 +153,4 @@ class ApiConstants {
   /// Public channel used for notification fan-out.
   static const String globalChannel = 'global';
 
-  // -------------------------------------------------------------------------
-  // Live sessions (Jitsi) — must match `src/lib/jitsi.ts` on the web.
-  // -------------------------------------------------------------------------
-
-  static const String jitsiDomain = 'meet.learnoo.app';
-  static const String jitsiServerUrl = 'https://$jitsiDomain';
-
-  /// Room name shared with the web client. Strips every non-alphanumeric
-  /// character then prefixes `learnooroom`, so live room 58 is
-  /// `learnooroom58` on both platforms — students in the app and on the web
-  /// land in the same conference.
-  static String jitsiRoomName(Object roomId) {
-    final clean = roomId.toString().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-    return 'learnooroom$clean';
-  }
 }

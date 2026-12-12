@@ -15,8 +15,8 @@
     <!-- Android 15+: WindowManager.addScreenRecordingCallback (normal permission). -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
     
-    <!-- `tools:replace` on label: the Jitsi Meet SDK ships its own
-         android:label, and the manifest merger refuses to pick a winner.
+    <!-- `tools:replace` on label: some plugins ship their own android:label,
+         and the manifest merger refuses to pick a winner.
          allowAudioPlaybackCapture="false": other apps (screen recorders)
          cannot capture this app's audio via AudioPlaybackCapture (Android
          10+) - covers the video player, the live-session WebView and voice

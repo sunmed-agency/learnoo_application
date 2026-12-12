@@ -159,13 +159,6 @@ dependencies:
   # Real-time notifications
   web_socket_channel: ^3.0.3
   pull_to_refresh: ^2.0.0
-  jitsi_meet_flutter_sdk: ^13.1.1
-
-  # Students join the live session through the Jitsi external API in a WebView
-  # so the app can overlay a view-only shield while the host's whiteboard is up.
-  webview_flutter: ^4.13.1
-  webview_flutter_android: ^4.11.0
-  webview_flutter_wkwebview: ^3.24.3
   cryptography: ^2.9.0
   # Push notifications while the app is closed (PushService). Firebase is
   # used only when its config files are in the build.
@@ -174,6 +167,8 @@ dependencies:
   app_links: ^7.2.2
   # Huawei phones without Google Play services: Huawei Push Kit (Android).
   huawei_push: ^6.15.0+300
+  livekit_client: ^2.3.1+hotfix.1
+  flutter_webrtc: 0.12.12+hotfix.1
 
 
 dev_dependencies:

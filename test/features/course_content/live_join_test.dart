@@ -1,35 +1,34 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:learnoo/features/course_content/data/models/live_join.dart';
-import 'package:learnoo/features/course_content/domain/live_meeting_config.dart';
 
 void main() {
-  test('the join answer gives the room, the token and the server', () {
+  test("LiveKit join carries the server, token and session rules", () {
     final join = LiveJoin.fromJson({
-      'domain': 'meet.learnoo.app',
-      'room': 'learnooroom7',
-      'jwt': 'abc',
-      'moderator': false,
-      'enable_chat': false,
+      "provider": "livekit", "url": "wss://rtc.learnoo.app", "room": "learnoo-live-7", "token": "tok",
+      "identity": "12", "name": "Sara", "role": "student", "moderator": false, "waiting": true,
+      "can_speak": false, "breakout": 2, "enable_chat": false, "started": true, "waiting_room": true,
+      "watermark": "Sara · 010",
     });
-    expect(join.serverUrl, 'https://meet.learnoo.app');
-    expect(join.room, 'learnooroom7');
-    expect(join.jwt, 'abc');
+    expect(join.url, "wss://rtc.learnoo.app");
+    expect(join.token, "tok");
+    expect(join.isHost, isFalse);
+    expect(join.waiting, isTrue);
+    expect(join.breakout, 2);
     expect(join.enableChat, isFalse);
+    expect(join.watermark, "Sara · 010");
   });
 
-  test('no token yet means none is sent to Jitsi', () {
-    final join = LiveJoin.fromJson({'domain': '', 'room': 'learnooroom7', 'jwt': null});
-    expect(join.jwt, isNull);
-    expect(join.domain, 'meet.learnoo.app');
-    final options = LiveMeetingConfig.studentMeetingOptions(
-      roomId: '7', displayName: 'A', chatEnabled: true, roomName: join.room, jwt: join.jwt);
-    expect(options.containsKey('jwt'), isFalse);
+  test("an answer without a token cannot open the room", () {
+    final join = LiveJoin.fromJson({"room": "learnoo-live-7"});
+    expect(join.url, isEmpty);
+    expect(join.token, isEmpty);
+    expect(join.isHost, isFalse);
   });
 
-  test('the token goes into the meeting options', () {
-    final options = LiveMeetingConfig.studentMeetingOptions(
-      roomId: '7', displayName: 'A', chatEnabled: true, roomName: 'learnooroom7', jwt: 'abc');
-    expect(options['jwt'], 'abc');
-    expect(options['roomName'], 'learnooroom7');
+  test("poll results appear once closed", () {
+    final poll = LivePoll.fromJson({"id": 3, "question": "Q", "options": ["a", "b"], "is_open": false, "my_answer": 1, "counts": [2, 5], "total": 7});
+    expect(poll.counts, [2, 5]);
+    expect(poll.myAnswer, 1);
+    expect(poll.isOpen, isFalse);
   });
 }

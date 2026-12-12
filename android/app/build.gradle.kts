@@ -43,7 +43,7 @@ android {
         applicationId = "com.sunmed.learnoo"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // Jitsi Meet SDK 13.x requires API 26 or newer.
+        // API 26+ (kept from the old live SDK; LiveKit needs 21+, so this is safe).
         minSdk = maxOf(flutter.minSdkVersion, 26)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -77,22 +77,13 @@ android {
 
     packaging {
         jniLibs {
-            // The Jitsi Meet SDK (react-android) and flutter_pdfview (pdfium)
-            // each bundle the shared C++ runtime. It is the same library, so
-            // taking the first one is correct — without this the native-lib
-            // merge fails on a duplicate path.
+            // Native plugins (WebRTC for live, pdfium for PDFs) may each bundle
+            // the shared C++ runtime. It is the same library, so taking the
+            // first one is correct — without this the native-lib merge fails
+            // on a duplicate path.
             pickFirsts += "lib/**/libc++_shared.so"
         }
     }
-}
-
-// The Jitsi Meet SDK ships its own copy of the media3 RTSP classes inside
-// react-native-video. video_player_android pulls the standalone
-// `media3-exoplayer-rtsp` artifact in transitively, and having both makes
-// `checkDuplicateClasses` fail. Chapter video is HLS/MP4 — the app never plays
-// RTSP — so the standalone artifact is dropped and Jitsi's copy is used.
-configurations.all {
-    exclude(group = "androidx.media3", module = "media3-exoplayer-rtsp")
 }
 
 flutter {
@@ -107,9 +98,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
-    // media3-exoplayer-rtsp is deliberately absent: the Jitsi Meet SDK bundles
-    // the same RTSP classes through react-native-video, and having both makes
-    // the duplicate-class check fail. Chapter video is HLS/MP4, never RTSP.
 
     // PushProviderChannel: is Google Play services / Huawei Mobile Services
     // on this phone. Both already come with firebase_messaging / huawei_push

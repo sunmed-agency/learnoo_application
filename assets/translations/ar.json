@@ -518,7 +518,12 @@
     "image_question": "سؤال بصورة",
     "live_join_removed": "المدرس أخرجك من المحاضرة المباشرة دي.",
     "live_join_no_breakout": "الغرفة الجانبية دي مش متاحة ليك.",
-    "live_join_unavailable": "سيرفر البث مش متاح دلوقتي. جرّب تاني بعد شوية."
+    "live_join_unavailable": "سيرفر البث مش متاح دلوقتي. جرّب تاني بعد شوية.",
+    "live_lesson_badge": "بث مباشر",
+    "live_lesson_badge_now": "شغال دلوقتي",
+    "live_lesson_now": "البث شغال دلوقتي، دوس وادخل",
+    "live_lesson_ended": "البث خلص",
+    "live_lesson_preparing": "البث خلص، والتسجيل بيتجهّز"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",
@@ -1268,10 +1273,10 @@
     "meet_reconnecting": "النت فصل، بنرجّعك…",
     "meet_waiting_title": "إنت في صالة الانتظار",
     "meet_waiting_body": "المدرس هيدخّلك بعد شوية.",
-    "meet_not_started": "المحاضرة لسه ما بدأتش، خليك هنا.",
+    "meet_not_started": "خليك هنا، هتدخل أول ما المدرس يبدأ البث.",
     "meet_no_video": "مستنيين المدرس يشغّل الكاميرا أو يعرض الشاشة",
     "meet_ended": "المحاضرة المباشرة خلصت",
-    "meet_removed": "المدرس أخرجك من المحاضرة",
+    "meet_removed": "تم إقصاؤك من البث المباشر",
     "meet_left": "خرجت من المحاضرة",
     "meet_error": "تعذّر الاتصال بالبث. جرّب تاني.",
     "meet_rejoin": "ادخل تاني",
@@ -1303,7 +1308,9 @@
     "meet_breakout_back": "رجعت للغرفة الرئيسية",
     "meet_room": "غرفة",
     "meet_tap_audio": "دوس هنا علشان تسمع الصوت",
-    "meet_mic_denied": "لازم تسمح للتطبيق يستخدم المايك أو الكاميرا من الإعدادات."
+    "meet_mic_denied": "لازم تسمح للتطبيق يستخدم المايك أو الكاميرا من الإعدادات.",
+    "meet_not_started_title": "المحاضرة لسه ما بدأتش",
+    "recording_preparing_lesson": "التسجيل بيتجهّز، وهينزل كدرس في المادة قريب."
   },
   "course_activation": {
     "title": "فتح الدورة",

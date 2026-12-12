@@ -9,6 +9,7 @@ import '../../data/models/live_room.dart';
 import '../widgets/live_room_widgets.dart';
 import 'course_detail_screen.dart';
 import 'live_stream_screen.dart';
+import 'lecture_detail_screen.dart';
 
 /// Student live session page — the website's
 /// `app/[locale]/student/live-sessions/[id]` (`LiveSessionRoomClient`).
@@ -64,6 +65,19 @@ class _LiveSessionDetailScreenState extends State<LiveSessionDetailScreen> {
       MaterialPageRoute(builder: (_) => LiveStreamScreen(liveRoom: room)),
     );
     if (mounted) _load();
+  }
+
+  /// The recording plays as the session's lesson, like any lesson of the subject.
+  Future<void> _openLesson(LiveRoom room) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => LectureDetailScreen(
+        lectureId: room.lessonLectureId ?? '',
+        lectureTitle: room.lessonLectureTitle ?? room.title,
+        chapterId: room.lessonId!,
+        chapterTitle: room.title,
+        courseId: room.lessonCourseId ?? room.courseId ?? '',
+      ),
+    ));
   }
 
   Future<void> _openRecording(String url) async {
@@ -521,7 +535,24 @@ class _LiveSessionDetailScreenState extends State<LiveSessionDetailScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              if (url != null)
+              if (room.lessonId != null && room.lessonHasVideo)
+                ElevatedButton(
+                  onPressed: () => _openLesson(room),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text('live.watch_recording'.tr()),
+                )
+              else if (room.lessonId != null)
+                Text(
+                  'live.recording_preparing_lesson'.tr(),
+                  style: TextStyle(fontSize: 14, color: AppColors.subtext(context)),
+                )
+              else if (url != null)
                 ElevatedButton(
                   onPressed: () => _openRecording(url),
                   style: ElevatedButton.styleFrom(

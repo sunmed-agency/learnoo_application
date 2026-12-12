@@ -8,6 +8,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoViewObjectFit;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../../../core/services/feature_manager.dart';
+import '../../../../core/utils/watermark_text.dart';
+import '../../../../core/widgets/dual_motion_watermark.dart';
+import '../../../auth/data/auth_repository.dart';
 import '../../data/live_room_repository.dart';
 import '../../data/models/live_join.dart';
 import '../../data/models/live_room.dart';
@@ -17,6 +21,9 @@ class LiveTopic {
   static const chat = 'learnoo.chat';
   static const hand = 'learnoo.hand';
   static const reaction = 'learnoo.reaction';
+
+  /// Sent by the server to a student just before taking them out.
+  static const removed = 'learnoo.removed';
   static const refresh = 'learnoo.refresh';
 }
 
@@ -34,10 +41,11 @@ class _Chat {
 }
 
 class _Floating {
-  _Floating(this.id, this.emoji, this.left);
+  _Floating(this.id, this.emoji, this.left, this.name);
   final int id;
   final String emoji;
   final double left;
+  final String name;
 }
 
 /// The Learnoo live session on LiveKit, for a student in the app.
@@ -78,12 +86,15 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
   Timer? _clock;
   final _started = DateTime.now();
   int _watermarkSpot = 0;
+  String _studentCode = '';
+  String _phone = '';
   Timer? _watermarkTimer;
 
   @override
   void initState() {
     super.initState();
     _connect(widget.initial);
+    _loadWatermarkIdentity();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -166,6 +177,20 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     } finally {
       _moving = false;
     }
+  }
+
+  /// The platform's watermark settings print the student's code / phone.
+  Future<void> _loadWatermarkIdentity() async {
+    if (_join.isHost) return;
+    try {
+      final result = await AuthRepository().getProfile();
+      if (!mounted || result['success'] != true) return;
+      final attributes = result['data']?['attributes'];
+      setState(() {
+        _studentCode = attributes?['student_code']?.toString() ?? '';
+        _phone = attributes?['phone']?.toString() ?? '';
+      });
+    } catch (_) {/* the plain name · phone watermark still shows */}
   }
 
   void _onDisconnected(RoomDisconnectedEvent event) {
@@ -261,6 +286,13 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
 
   void _onData(DataReceivedEvent event) {
     final from = event.participant;
+    // The server says this student was taken out: close whatever the disconnect reports.
+    if (from == null && event.topic == LiveTopic.removed && mounted) {
+      _leaving = true;
+      setState(() => _phase = _Phase.removed);
+      _room?.disconnect();
+      return;
+    }
     if (from == null || !mounted) return;
     dynamic msg;
     try {
@@ -289,7 +321,7 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
         if (!raised && who == _room?.localParticipant?.identity) setState(() => _myHand = false);
       case LiveTopic.reaction:
         final emoji = msg['emoji']?.toString();
-        if (emoji != null && _reactions.contains(emoji)) _float(emoji);
+        if (emoji != null && _reactions.contains(emoji)) _float(emoji, from.name.isEmpty ? from.identity : from.name);
       case LiveTopic.refresh:
         if (_isHost(from) && msg['what'] == 'polls') {
           _flash('live.meet_poll_new'.tr());
@@ -310,9 +342,9 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     });
   }
 
-  void _float(String emoji) {
+  void _float(String emoji, String name) {
     final id = DateTime.now().microsecondsSinceEpoch;
-    setState(() => _floating.add(_Floating(id, emoji, 0.1 + Random().nextDouble() * 0.7)));
+    setState(() => _floating.add(_Floating(id, emoji, 0.1 + Random().nextDouble() * 0.7, name)));
     Timer(const Duration(seconds: 3), () {
       if (mounted) setState(() => _floating.removeWhere((f) => f.id == id));
     });
@@ -362,7 +394,7 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
   void _react(String emoji) {
     Navigator.of(context).pop();
     _send(LiveTopic.reaction, {'emoji': emoji});
-    _float(emoji);
+    _float(emoji, 'live.meet_you'.tr());
   }
 
   void _sendChat(String text) {
@@ -409,9 +441,11 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
           return _center([
             const CircularProgressIndicator(color: Colors.blueAccent),
             const SizedBox(height: 20),
-            Text('live.meet_waiting_title'.tr(), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+            Text((_roomMeta['started'] == true ? 'live.meet_waiting_title' : 'live.meet_not_started_title').tr(),
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('live.meet_waiting_body'.tr(), style: const TextStyle(color: Colors.white70)),
+            Text((_roomMeta['started'] == true ? 'live.meet_waiting_body' : 'live.meet_not_started').tr(),
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
             const SizedBox(height: 24),
             TextButton(onPressed: _leave, child: Text('live.meet_leave'.tr())),
           ]);
@@ -483,7 +517,7 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
       // Stage
       Expanded(child: Stack(children: [
         Positioned.fill(child: _stage(room, started)),
-        if (!_join.isHost && (_join.watermark?.isNotEmpty ?? false)) Positioned.fill(child: _watermark(_join.watermark!)),
+        if (!_join.isHost && (_join.watermark?.isNotEmpty ?? false)) Positioned.fill(child: _studentWatermark(_join.watermark!, _boardShown(room))),
         for (final f in _floating)
           Positioned(
             bottom: 24,
@@ -492,7 +526,17 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
               tween: Tween(begin: 0, end: 1),
               duration: const Duration(seconds: 3),
               builder: (_, v, child) => Transform.translate(offset: Offset(0, -220 * v), child: Opacity(opacity: 1 - v, child: child)),
-              child: Text(f.emoji, style: const TextStyle(fontSize: 34)),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(f.emoji, style: const TextStyle(fontSize: 34)),
+                if (f.name.isNotEmpty)
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 130),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                    child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ),
+              ]),
             ),
           ),
         if (_toast != null)
@@ -671,7 +715,33 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     );
   }
 
-  Widget _watermark(String text) {
+  /// The teacher's whiteboard is on screen (white): the watermark turns black there.
+  bool _boardShown(Room room) {
+    for (final p in room.remoteParticipants.values) {
+      for (final pub in p.videoTrackPublications) {
+        if (pub.source == TrackSource.screenShareVideo && !pub.muted && pub.name == 'whiteboard') return true;
+      }
+    }
+    return false;
+  }
+
+  /// The platform's watermark settings (live streams, else lessons), like the website; without them,
+  /// the student's name and phone moving now and then.
+  Widget _studentWatermark(String fallback, bool onBoard) {
+    final config = FeatureManager().resolveWatermarkConfig('liveStreams');
+    if (config.enabled) {
+      final text = buildWatermarkText(config: config, studentCode: _studentCode, phone: _phone);
+      return DualMotionWatermark(
+        text: text.trim().isEmpty ? fallback : text,
+        config: config,
+        color: onBoard ? Colors.black : null,
+        minOpacity: onBoard ? 0.25 : null,
+      );
+    }
+    return _watermark(fallback, onBoard);
+  }
+
+  Widget _watermark(String text, bool onBoard) {
     const spots = [Alignment(-0.7, -0.75), Alignment(0.6, -0.2), Alignment(-0.4, 0.55), Alignment(0.1, -0.5), Alignment(0.5, 0.4)];
     return IgnorePointer(
       child: AnimatedAlign(
@@ -679,7 +749,8 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
         alignment: spots[_watermarkSpot],
         child: Transform.rotate(
           angle: -0.2,
-          child: Text(text, textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white.withValues(alpha: 0.25), fontSize: 18, fontWeight: FontWeight.bold)),
+          child: Text(text, textDirection: TextDirection.ltr,
+              style: TextStyle(color: onBoard ? Colors.black.withValues(alpha: 0.35) : Colors.white.withValues(alpha: 0.25), fontSize: 18, fontWeight: FontWeight.bold)),
         ),
       ),
     );

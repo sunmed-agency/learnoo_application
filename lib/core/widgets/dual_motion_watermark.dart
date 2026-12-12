@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../models/watermark_config.dart';
@@ -14,10 +16,18 @@ class DualMotionWatermark extends StatefulWidget {
     super.key,
     required this.text,
     required this.config,
+    this.color,
+    this.minOpacity,
   });
 
   final String text;
   final WatermarkConfig config;
+
+  /// Overrides the configured colour (black over the live whiteboard, so it shows).
+  final Color? color;
+
+  /// Floor for the configured opacity, used together with [color].
+  final double? minOpacity;
 
   /// The two paths, as fractions of the frame. Same numbers as
   /// `DUAL_WATERMARK_MOTION_PATTERNS`, converted from percentages.
@@ -135,8 +145,8 @@ class _DualMotionWatermarkState extends State<DualMotionWatermark>
     final config = widget.config;
     final fontSize = DualMotionWatermark.fontSizeFor(config.size);
     // `config.opacity` is already the 0–1 fraction the feature parser produced.
-    final opacity = config.opacity.clamp(0.0, 1.0);
-    final color = config.color ?? const Color(0xFF666666);
+    final opacity = max(config.opacity, widget.minOpacity ?? 0).clamp(0.0, 1.0);
+    final color = widget.color ?? config.color ?? const Color(0xFF666666);
 
     return IgnorePointer(
       child: LayoutBuilder(

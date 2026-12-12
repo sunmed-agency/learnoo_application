@@ -518,7 +518,12 @@
     "image_question": "Image question",
     "live_join_removed": "The teacher removed you from this live session.",
     "live_join_no_breakout": "This breakout room is not open to you.",
-    "live_join_unavailable": "The live server is not available right now. Try again shortly."
+    "live_join_unavailable": "The live server is not available right now. Try again shortly.",
+    "live_lesson_badge": "Live",
+    "live_lesson_badge_now": "Live now",
+    "live_lesson_now": "Live now — tap to join",
+    "live_lesson_ended": "The session has ended",
+    "live_lesson_preparing": "Ended; the recording is being prepared"
   },
   "exams": {
     "title": "Quizzes & Exams",
@@ -1260,10 +1265,10 @@
     "meet_reconnecting": "Connection lost, reconnecting…",
     "meet_waiting_title": "You are in the waiting room",
     "meet_waiting_body": "The teacher will let you in shortly.",
-    "meet_not_started": "The session has not started yet. Stay here.",
+    "meet_not_started": "Stay here; you join as soon as the teacher starts.",
     "meet_no_video": "Waiting for the teacher to start the camera or share the screen",
     "meet_ended": "The live session has ended",
-    "meet_removed": "The teacher removed you from the session",
+    "meet_removed": "You were removed from the live session",
     "meet_left": "You left the session",
     "meet_error": "Could not connect to the live session. Try again.",
     "meet_rejoin": "Join again",
@@ -1295,7 +1300,9 @@
     "meet_breakout_back": "You are back in the main room",
     "meet_room": "Room",
     "meet_tap_audio": "Tap to hear the audio",
-    "meet_mic_denied": "Allow the app to use the microphone or camera in Settings."
+    "meet_mic_denied": "Allow the app to use the microphone or camera in Settings.",
+    "meet_not_started_title": "The session has not started yet",
+    "recording_preparing_lesson": "The recording is being prepared and will appear as a lesson in the subject soon."
   },
   "course_activation": {
     "title": "Unlock Course",

@@ -631,4 +631,29 @@ void main() {
       );
     });
   });
+
+  group('live session lessons', () {
+    Map<String, dynamic> lesson(String recording) => {
+          'id': '9',
+          'attributes': {
+            'type': 'live',
+            'title': 'Live',
+            'live': {'id': '146', 'status': 'live', 'recording': recording},
+          },
+        };
+
+    test('a live lesson opens its session until the recording is its video', () {
+      expect(chapterLiveInfo(lesson('none'))?['id'], '146');
+      expect(chapterIsLiveSession(lesson('none')), isTrue);
+      expect(chapterIsLiveSession(lesson('preparing')), isTrue);
+      expect(chapterIsLiveSession(lesson('ready')), isFalse);
+    });
+
+    test('other lessons are not live', () {
+      final normal = {'id': '1', 'attributes': {'type': 'chapter', 'title': 'x'}};
+      expect(chapterLiveInfo(normal), isNull);
+      expect(chapterIsLiveSession(normal), isFalse);
+    });
+  });
+
 }

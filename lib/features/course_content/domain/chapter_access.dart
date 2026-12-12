@@ -654,3 +654,23 @@ List<dynamic> studentSortedLectures(dynamic rawLectures) {
   });
   return entries.map((e) => e.$2).toList();
 }
+
+/// A live session's lesson (`type: live`): the session it stands for
+/// (`id`, `title`, `status` draft/upcoming/live/ended, `started_at`,
+/// `recording` none/preparing/ready), or null for any other lesson.
+///
+/// Same as the website: the lesson is the session until its recording becomes
+/// the lesson video, then it plays like any lesson.
+Map<String, dynamic>? chapterLiveInfo(dynamic chapter) {
+  final attrs = chapterAttributes(chapter);
+  if (attrs['type'] != 'live') return null;
+  final live = attrs['live'];
+  return live is Map ? Map<String, dynamic>.from(live) : null;
+}
+
+/// Still the session itself (coming, live now, or ended with its recording
+/// not yet the lesson video) — a tap opens the session, not a player.
+bool chapterIsLiveSession(dynamic chapter) {
+  final live = chapterLiveInfo(chapter);
+  return live != null && live['recording'] != 'ready';
+}

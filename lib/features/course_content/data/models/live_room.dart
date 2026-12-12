@@ -47,6 +47,15 @@ class LiveRoom {
   /// First non-empty of `recording_url`, `playback_url`, `video_url`.
   final String? recordingUrl;
 
+  /// `attributes.lesson`: the session's lesson in its subject. After the
+  /// session the recording becomes that lesson's video (protected and counted
+  /// like any lesson), so the app opens the lesson rather than a raw file.
+  final String? lessonId;
+  final String? lessonLectureId;
+  final String? lessonLectureTitle;
+  final String? lessonCourseId;
+  final bool lessonHasVideo;
+
   /// `started_at` as sent by the API, `null` when absent or unparsable.
   final DateTime? startedAtValue;
 
@@ -79,6 +88,11 @@ class LiveRoom {
     this.canView = true,
     this.enableChat = true,
     this.recordingUrl,
+    this.lessonId,
+    this.lessonLectureId,
+    this.lessonLectureTitle,
+    this.lessonCourseId,
+    this.lessonHasVideo = false,
     this.startedAtValue,
     required this.startedAt,
     required this.endedAt,
@@ -202,6 +216,7 @@ class LiveRoom {
     final startedAtValue =
         DateTime.tryParse(attributes['started_at']?.toString() ?? '')?.toUtc();
 
+    final lesson = attributes['lesson'] is Map ? Map<String, dynamic>.from(attributes['lesson'] as Map) : null;
     return LiveRoom(
       id: json['id']?.toString() ?? '',
       title: coerceString(attributes['title']) ?? '',
@@ -223,6 +238,11 @@ class LiveRoom {
       recordingUrl: coerceString(attributes['recording_url']) ??
           coerceString(attributes['playback_url']) ??
           coerceString(attributes['video_url']),
+      lessonId: lesson == null ? null : coerceString(lesson['id']),
+      lessonLectureId: lesson == null ? null : coerceString(lesson['lecture_id']),
+      lessonLectureTitle: lesson == null ? null : coerceString(lesson['lecture_title']),
+      lessonCourseId: lesson == null ? null : coerceString(lesson['course_id']),
+      lessonHasVideo: lesson?['has_video'] == true,
       startedAtValue: startedAtValue,
       startedAt: startedAtValue ?? DateTime.now().toUtc(),
       endedAt:
@@ -409,6 +429,14 @@ class LiveRoom {
         'can_view': canView,
         'enable_chat': enableChat,
         'recording_url': recordingUrl,
+        if (lessonId != null)
+          'lesson': {
+            'id': lessonId,
+            'lecture_id': lessonLectureId,
+            'lecture_title': lessonLectureTitle,
+            'course_id': lessonCourseId,
+            'has_video': lessonHasVideo,
+          },
         'started_at': startedAtValue?.toIso8601String(),
         'ended_at': endedAt.toIso8601String(),
         'max_join_time': maxJoinTime.toIso8601String(),

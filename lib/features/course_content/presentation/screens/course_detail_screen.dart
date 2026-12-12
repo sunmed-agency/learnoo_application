@@ -651,6 +651,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
   /// opens the reviewer; anything else locked opens the access sheet, which
   /// lists the video and the PDF with their own state.
   void _onChapterTap(dynamic lecture, dynamic chapter) {
+    // A live session's lesson opens the session (join, or wait for it to start).
+    final live = chapterLiveInfo(chapter);
+    if (live != null && chapterIsLiveSession(chapter)) {
+      _openLiveLesson(live);
+      return;
+    }
     final access =
         summarizeChapterAccess(chapter, courseLocked: _isCourseLocked);
     if (access.viewsExhausted) {
@@ -672,6 +678,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     } else {
       _showChapterAccessSheet(lecture, chapter);
     }
+  }
+
+  Future<void> _openLiveLesson(Map<String, dynamic> live) async {
+    final roomId = live['id']?.toString() ?? '';
+    if (roomId.isEmpty) return;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => LiveSessionDetailScreen(roomId: roomId)));
+    if (mounted) await _loadCourseDetails();
   }
 
   /// The lecture that owns [chapter] in the loaded course.
@@ -1930,7 +1943,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
                             : <dynamic>[];
                     final hasPdfOnly = access.isPdfOnly;
 
+                    final liveInfo = chapterLiveInfo(chapter);
                     return _buildNestedChapterItem(
+                      liveContent: liveInfo != null && chapterIsLiveSession(chapter)
+                          ? _buildLiveLessonContent(chapterTitle, liveInfo, () => _onChapterTap(lecture, chapter))
+                          : null,
                       chapter,
                       chapterTitle,
                       duration,
@@ -2093,6 +2110,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
     required bool isLastItem,
     bool hasPdfOnly = false,
     List<dynamic> attachments = const [],
+    Widget? liveContent,
   }) {
     return InkWell(
       onTap: onTap,
@@ -2154,7 +2172,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
             const SizedBox(width: 8),
             // Content - use different widget for PDF-only chapters
             Expanded(
-              child: hasPdfOnly
+              child: liveContent ?? (hasPdfOnly
                   ? _buildPdfOnlyChapterItem(
                       title: title,
                       attachments: attachments,
@@ -2175,10 +2193,59 @@ class _CourseDetailScreenState extends State<CourseDetailScreen>
                       canWatch: canWatch,
                       hasPdfOnly: hasPdfOnly,
                       attachments: attachments,
-                    ),
+                    )),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// A live session's lesson in the list: a red live mark, and when it runs.
+  Widget _buildLiveLessonContent(String title, Map<String, dynamic> live, VoidCallback onTap) {
+    final status = live['status']?.toString() ?? '';
+    final isLive = status == 'live';
+    final ended = status == 'ended';
+    final startsAt = DateTime.tryParse(live['started_at']?.toString() ?? '')?.toLocal();
+    final when = startsAt == null ? '' : DateFormat('EEEE d MMMM · h:mm a', context.locale.languageCode).format(startsAt);
+    final line = isLive
+        ? 'course.live_lesson_now'.tr()
+        : ended
+            ? (live['recording'] == 'none' ? 'course.live_lesson_ended'.tr() : 'course.live_lesson_preparing'.tr())
+            : when;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(children: [
+          Container(
+            width: 80,
+            height: 60,
+            decoration: BoxDecoration(
+              color: isLive ? Colors.red.shade600 : ended ? const Color(0xFFF1F5F9) : Colors.red.shade50,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.sensors, size: 30, color: isLive ? Colors.white : ended ? const Color(0xFF94A3B8) : Colors.red.shade600),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const SizedBox(height: 6),
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: isLive ? Colors.red.shade600 : Colors.red.shade50, borderRadius: BorderRadius.circular(20)),
+                  child: Text((isLive ? 'course.live_lesson_badge_now' : 'course.live_lesson_badge').tr(),
+                      style: TextStyle(color: isLive ? Colors.white : Colors.red.shade600, fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF64748B), fontSize: 12))),
+              ]),
+            ]),
+          ),
+        ]),
       ),
     );
   }

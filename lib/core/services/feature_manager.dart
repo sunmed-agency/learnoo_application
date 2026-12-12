@@ -379,6 +379,9 @@ class FeatureManager extends ChangeNotifier {
         return const ['chapters', 'videos', 'exams'];
       case 'videos':
         return const ['videos', 'chapters', 'exams'];
+      // The website does the same: live sessions without their own settings use the lessons'.
+      case 'liveStreams':
+        return const ['liveStreams', 'chapters'];
       default:
         return [type];
     }

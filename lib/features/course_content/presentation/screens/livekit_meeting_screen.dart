@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -352,10 +353,18 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
 
   // ----- actions -----
 
+  /// Android asks here. On iPhone / iPad the camera itself asks: permission_handler
+  /// is not built with the camera / microphone there, so it always answered "denied"
+  /// and a teacher who turned the mic or camera off could not turn it back on.
+  static Future<bool> _allowed(Permission permission) async {
+    if (!Platform.isAndroid) return true;
+    return (await permission.request()).isGranted;
+  }
+
   Future<void> _toggleMic() async {
     final local = _room?.localParticipant;
     if (local == null || !_canTalk) return;
-    if (!local.isMicrophoneEnabled() && !(await Permission.microphone.request()).isGranted) {
+    if (!local.isMicrophoneEnabled() && !await _allowed(Permission.microphone)) {
       _flash('live.meet_mic_denied'.tr());
       return;
     }
@@ -370,7 +379,7 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
   Future<void> _toggleCamera() async {
     final local = _room?.localParticipant;
     if (local == null || !_canTalk) return;
-    if (!local.isCameraEnabled() && !(await Permission.camera.request()).isGranted) {
+    if (!local.isCameraEnabled() && !await _allowed(Permission.camera)) {
       _flash('live.meet_mic_denied'.tr());
       return;
     }

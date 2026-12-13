@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- A teacher sharing the screen in a live session (ScreenShareService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Android 15+: WindowManager.addScreenRecordingCallback (normal permission). -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
     
@@ -101,6 +103,11 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Runs while a teacher shares the screen in a live session. -->
+        <service
+            android:name=".ScreenShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Flutter Downloader Service -->
         <service
             android:name="vn.hunghd.flutterdownloader.DownloadWorker"

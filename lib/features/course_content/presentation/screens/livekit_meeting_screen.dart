@@ -13,6 +13,10 @@ import '../../../../core/services/feature_manager.dart';
 import '../../../../core/utils/watermark_text.dart';
 import '../../../../core/widgets/dual_motion_watermark.dart';
 import '../../../auth/data/auth_repository.dart';
+import '../../../staff/data/staff_live_repository.dart';
+import '../../../staff/live/host_participants_sheet.dart';
+import '../../../staff/live/host_screen_share.dart';
+import '../../../staff/live/host_whiteboard_screen.dart';
 import '../../data/live_room_repository.dart';
 import '../../data/models/live_join.dart';
 import '../../data/models/live_room.dart';
@@ -49,7 +53,9 @@ class _Floating {
   final String name;
 }
 
-/// The Learnoo live session on LiveKit, for a student in the app.
+/// The Learnoo live session on LiveKit, for a student in the app, and for
+/// the teacher (owner / supervisor) who runs it from the app: start, end,
+/// recording, screen share, whiteboard and the students.
 ///
 /// Everything the student may do is set by the server in the token and
 /// pushed by LiveKit (listen only until the teacher lets them talk, nothing
@@ -90,6 +96,8 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
   String _studentCode = '';
   String _phone = '';
   Timer? _watermarkTimer;
+  final _staff = StaffLiveRepository();
+  bool _hostBusy = false;
 
   @override
   void initState() {
@@ -110,6 +118,8 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     _clock?.cancel();
     _toastTimer?.cancel();
     _watermarkTimer?.cancel();
+    final local = _room?.localParticipant;
+    if (_join.isHost && local != null && local.isScreenShareEnabled()) HostScreenShare.stop(local);
     _listener?.dispose();
     _room?.disconnect();
     _room?.dispose();
@@ -158,6 +168,15 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
       });
     setState(() => _phase = _Phase.room);
     _followBreakout();
+    // The teacher comes in talking and on camera, like the website's join screen.
+    if (join.isHost) {
+      final local = room.localParticipant;
+      if (local != null) {
+        if (await _allowed(Permission.microphone)) await local.setMicrophoneEnabled(true).catchError((_) => null);
+        if (await _allowed(Permission.camera)) await local.setCameraEnabled(true).catchError((_) => null);
+        if (mounted) setState(() {});
+      }
+    }
   }
 
   Future<void> _moveTo(int? breakout) async {
@@ -413,6 +432,148 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     setState(() => _chat.add(_Chat('live.meet_you'.tr(), value, mine: true, host: _join.isHost)));
   }
 
+  // ----- the teacher's controls -----
+
+  String get _roomId => widget.liveRoom.id;
+
+  Future<void> _host(Future<void> Function() call) async {
+    if (_hostBusy) return;
+    setState(() => _hostBusy = true);
+    try {
+      await call();
+    } catch (e) {
+      _flash(StaffLiveRepository.messageOf(e));
+    } finally {
+      if (mounted) setState(() => _hostBusy = false);
+    }
+  }
+
+  Future<void> _hostStart() => _host(() async {
+        await _staff.start(_roomId);
+        _flash('live.host_started'.tr());
+      });
+
+  Future<void> _hostEnd() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('live.host_end_title'.tr()),
+        content: Text('live.host_end_body'.tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text('common.cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('live.host_end'.tr(), style: const TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _host(() async {
+      final local = _room?.localParticipant;
+      if (local != null && local.isScreenShareEnabled()) await HostScreenShare.stop(local);
+      await _staff.end(_roomId);
+      _leaving = true;
+      await _room?.disconnect();
+      if (mounted) setState(() => _phase = _Phase.ended);
+    });
+  }
+
+  Future<void> _toggleShare() async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    if (local.isScreenShareEnabled()) {
+      await HostScreenShare.stop(local);
+    } else {
+      final problem = await HostScreenShare.start(local);
+      if (problem != null) _flash(problem);
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// The board is a screen of the app; sharing the screen sends it.
+  Future<void> _openBoard() async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    if (!local.isScreenShareEnabled()) {
+      final problem = await HostScreenShare.start(local);
+      if (problem != null) {
+        _flash(problem);
+        return;
+      }
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HostWhiteboardScreen()));
+    if (mounted) setState(() {});
+  }
+
+  void _openRecording() {
+    final recording = _room?.isRecording ?? false;
+    final paused = _roomMeta['recording_paused'] == true;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              recording ? 'live.host_recording_on'.tr() : (paused ? 'live.host_recording_paused'.tr() : 'live.host_recording_off'.tr()),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          if (!recording)
+            ListTile(
+              leading: const Icon(Icons.fiber_manual_record, color: Colors.red),
+              title: Text(paused ? 'live.host_record_resume'.tr() : 'live.host_record_start'.tr()),
+              onTap: () {
+                Navigator.pop(c);
+                _host(() async {
+                  await _staff.recordingStart(_roomId);
+                  _flash('live.host_record_starting'.tr());
+                });
+              },
+            ),
+          if (recording)
+            ListTile(
+              leading: const Icon(Icons.pause_circle_outline),
+              title: Text('live.host_record_pause'.tr()),
+              subtitle: Text('live.host_record_pause_hint'.tr()),
+              onTap: () {
+                Navigator.pop(c);
+                _host(() => _staff.recordingStop(_roomId, pause: true));
+              },
+            ),
+          if (recording || paused)
+            ListTile(
+              leading: const Icon(Icons.stop_circle_outlined, color: Colors.red),
+              title: Text('live.host_record_stop'.tr()),
+              subtitle: Text('live.host_record_stop_hint'.tr()),
+              onTap: () {
+                Navigator.pop(c);
+                _host(() async {
+                  await _staff.recordingStop(_roomId);
+                  _flash('live.host_record_saved'.tr());
+                });
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  void _openHostPeople() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (_) => HostParticipantsSheet(
+        roomId: _roomId,
+        hands: _hands,
+        waitingRoom: _roomMeta['waiting_room'] == true,
+        onChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+
   // ----- UI -----
 
   @override
@@ -507,6 +668,10 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
             const SizedBox(width: 6),
             const Icon(Icons.fiber_manual_record, color: Colors.redAccent, size: 14),
             Text('live.meet_recording'.tr(), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ] else if (_join.isHost && meta['recording_paused'] == true) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.pause_circle, color: Colors.amber, size: 14),
+            Text('live.host_recording_paused_badge'.tr(), style: const TextStyle(color: Colors.amber, fontSize: 12)),
           ],
           const SizedBox(width: 8),
           Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
@@ -562,6 +727,23 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
             ),
           ),
       ])),
+      if (_join.isHost && !started)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: const Color(0xFF1E3A8A), borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            Expanded(child: Text('live.host_not_started_hint'.tr(), style: const TextStyle(color: Colors.white, height: 1.4))),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.green.shade600),
+              onPressed: _hostBusy ? null : _hostStart,
+              icon: const Icon(Icons.play_arrow),
+              label: Text('live.host_start'.tr()),
+            ),
+          ]),
+        ),
       if (!_canTalk)
         Padding(
           padding: const EdgeInsets.only(top: 4),
@@ -576,20 +758,38 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
             _control(local?.isMicrophoneEnabled() == true ? Icons.mic : Icons.mic_off, 'live.meet_mic'.tr(), _canTalk ? _toggleMic : null,
                 alert: _canTalk && local?.isMicrophoneEnabled() != true),
             _control(local?.isCameraEnabled() == true ? Icons.videocam : Icons.videocam_off, 'live.meet_camera'.tr(), _canTalk ? _toggleCamera : null),
+            if (_join.isHost) ...[
+              _control(local?.isScreenShareEnabled() == true ? Icons.stop_screen_share : Icons.screen_share,
+                  local?.isScreenShareEnabled() == true ? 'live.host_stop_share'.tr() : 'live.host_share'.tr(), _toggleShare,
+                  highlighted: local?.isScreenShareEnabled() == true),
+              _control(Icons.draw_outlined, 'live.host_board'.tr(), _openBoard),
+              _control(room.isRecording ? Icons.radio_button_checked : Icons.fiber_manual_record_outlined, 'live.host_record'.tr(), _openRecording,
+                  alert: room.isRecording),
+            ],
             if (!_join.isHost)
               _control(Icons.back_hand_outlined, _myHand ? 'live.meet_lower_hand'.tr() : 'live.meet_raise_hand'.tr(), () => _setHand(!_myHand),
                   highlighted: _myHand),
             _control(Icons.emoji_emotions_outlined, 'live.meet_react'.tr(), _openReactions),
             _control(Icons.chat_bubble_outline, 'live.meet_chat'.tr(), _openChat, badge: _unread),
-            _control(Icons.people_outline, 'live.meet_participants'.tr(), _openParticipants),
+            _control(Icons.people_outline, 'live.meet_participants'.tr(), _join.isHost ? _openHostPeople : _openParticipants,
+                badge: _join.isHost ? _hands.length : 0),
             _control(Icons.bar_chart, 'live.meet_polls'.tr(), _openPolls),
             const SizedBox(width: 8),
             FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+              style: FilledButton.styleFrom(backgroundColor: _join.isHost ? Colors.white24 : Colors.red.shade600),
               onPressed: _leave,
-              icon: const Icon(Icons.call_end, size: 18),
+              icon: const Icon(Icons.logout, size: 18),
               label: Text('live.meet_leave'.tr()),
             ),
+            if (_join.isHost) ...[
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+                onPressed: _hostBusy ? null : _hostEnd,
+                icon: const Icon(Icons.call_end, size: 18),
+                label: Text('live.host_end'.tr()),
+              ),
+            ],
           ]),
         ),
       ),

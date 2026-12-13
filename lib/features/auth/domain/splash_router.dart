@@ -1,3 +1,4 @@
+import '../../staff/domain/staff_access.dart';
 import '../domain/student_profile.dart';
 
 /// Where the splash screen sends the user once it knows who they are.
@@ -13,6 +14,9 @@ enum SplashDestination {
 
   /// Signed-in parent.
   parentDashboard,
+
+  /// Signed-in teacher, owner or supervisor.
+  staffHome,
 }
 
 /// Decides the entry screen.
@@ -71,6 +75,9 @@ class SplashRouter {
 
       if (isParentRole(profile.role)) {
         return SplashDestination.parentDashboard;
+      }
+      if (StaffAccess.isStaffRole(profile.role)) {
+        return SplashDestination.staffHome;
       }
 
       return profile.isAcademicProfileComplete

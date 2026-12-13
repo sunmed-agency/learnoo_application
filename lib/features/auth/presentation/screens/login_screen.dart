@@ -8,6 +8,7 @@ import '../../../../core/widgets/primary_button.dart';
 import '../../data/auth_repository.dart';
 import '../../domain/device_authorization.dart';
 import '../../../parent/presentation/screens/parent_login_screen.dart';
+import '../../../staff/presentation/staff_login_screen.dart';
 import '../screens/otp_verification_screen.dart';
 import '../screens/profile_screen.dart';
 
@@ -368,6 +369,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: TextButton(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const StaffLoginScreen()),
+                      ),
+                      child: Text(
+                        'staff.login_link'.tr(),
+                        style: const TextStyle(color: AppColors.textGray, fontSize: 13, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),

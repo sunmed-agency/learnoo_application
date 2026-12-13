@@ -77,6 +77,18 @@ void main() {
           fetchProfile: () async => const {'success': false},
           clearToken: () async {},
         );
+      case SplashDestination.staffHome:
+        return SplashRouter(
+          readToken: () => token('session'),
+          hasConnection: () async => true,
+          fetchProfile: () async => const {
+            'success': true,
+            'data': {
+              'attributes': {'role': 'Instructor'},
+            },
+          },
+          clearToken: () async {},
+        );
       case SplashDestination.parentDashboard:
         return SplashRouter(
           readToken: () => token('session'),

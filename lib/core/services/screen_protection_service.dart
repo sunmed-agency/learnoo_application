@@ -167,7 +167,23 @@ class ScreenProtectionService {
 
   /// Whether protection is actually enforced on this build: the dashboard
   /// policy, except in debug builds (see [screenCaptureAllowed]).
-  bool get isProtectionActive => _policyEnabled && !screenCaptureAllowed;
+  bool get isProtectionActive => _policyEnabled && !_staffMode && !screenCaptureAllowed;
+
+  /// A teacher, the owner or a supervisor is signed in. Protection is for
+  /// students' lessons; staff share their own screen in live sessions, and
+  /// with protection on that share would reach students as a black picture
+  /// (FLAG_SECURE on Android, the secure canvas on iOS).
+  bool _staffMode = false;
+  bool get isStaffMode => _staffMode;
+
+  Future<void> setStaffMode(bool on) async {
+    if (_staffMode == on) return;
+    _staffMode = on;
+    await _pushPolicyToNative();
+    _policyController.add(_policyEnabled && !on);
+    _updateMediaCapture();
+    if (!isProtectionActive) _resetSecurityStatus();
+  }
 
   /// Debug builds only: report the device as safe and never react to
   /// screenshot/recording events, so the app can be screen-recorded for the
@@ -294,7 +310,7 @@ class ScreenProtectionService {
   Future<void> _pushPolicyToNative() async {
     try {
       await _channel.invokeMethod(
-        _policyEnabled ? 'enableGlobalProtection' : 'disableGlobalProtection',
+        _policyEnabled && !_staffMode ? 'enableGlobalProtection' : 'disableGlobalProtection',
         <String, dynamic>{'allowCapture': screenCaptureAllowed},
       );
     } on MissingPluginException {

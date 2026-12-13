@@ -279,6 +279,33 @@ class ApiClient {
     }
   }
 
+  Future<dynamic> patch(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+    bool includeAuth = true,
+    bool skipAuthRedirect = false,
+    String? fallback,
+  }) async {
+    try {
+      final headers = await _headers(includeAuth: includeAuth);
+      final response = await http
+          .patch(
+            _uri(path, query),
+            headers: headers,
+            body: body == null ? null : jsonEncode(body),
+          )
+          .timeout(_timeout);
+      return _handle(response,
+          path: path,
+          headers: headers,
+          skipAuthRedirect: skipAuthRedirect,
+          fallback: fallback);
+    } catch (e) {
+      _rethrowTransport(e);
+    }
+  }
+
   Future<dynamic> delete(
     String path, {
     Object? body,

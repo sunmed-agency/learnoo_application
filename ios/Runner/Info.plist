@@ -81,7 +81,7 @@
 	<key>NSCalendarsUsageDescription</key>
 	<string>Calendar access lets the live-session SDK display scheduled meetings. Learnoo currently disables this integration and does not request calendar access.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Learnoo accesses photos you choose for your profile and support requests.</string>
+	<string>Learnoo accesses photos you choose for your profile, support requests, and the whiteboard in a live session you teach.</string>
 	<!-- Links are delivered by the app_links plugin (ShareLinkService); Flutter's
 	     own deep linking would also push them as Navigator routes. -->
 	<key>FlutterDeepLinkingEnabled</key>

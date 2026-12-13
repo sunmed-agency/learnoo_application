@@ -9,7 +9,7 @@ import '../../domain/splash_router.dart';
 import '../../../academic/presentation/screens/university_selection_screen.dart';
 import '../../data/auth_repository.dart';
 import '../../../parent/presentation/screens/parent_dashboard_screen.dart';
-import '../../../staff/presentation/staff_home_screen.dart';
+import '../../../staff/presentation/staff_hub_screen.dart';
 import '../../../../features/home/presentation/screens/main_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -81,7 +81,7 @@ class _SplashScreenState extends State<SplashScreen> {
         _navigateTo(const ParentDashboardScreen());
         break;
       case SplashDestination.staffHome:
-        _navigateTo(const StaffHomeScreen());
+        _navigateTo(const StaffHubScreen());
         break;
     }
   }

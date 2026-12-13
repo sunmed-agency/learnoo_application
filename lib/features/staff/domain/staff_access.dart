@@ -51,6 +51,41 @@ class StaffAccess {
   bool get canEditLive => canViewLive && _can('live.edit');
   bool get canRunLive => canCreateLive || canEditLive;
 
+  /// Support staff only handle support tickets and send notifications.
+  static const _supportKeys = {'support.view', 'support.reply', 'support.update', 'notifications.send'};
+
+  /// Keys only the owner (or a supervisor given them) has; a teacher works
+  /// on their own subjects and students, never on these (the server refuses
+  /// a teacher there too: OwnerOperationsController, SubscriptionRequestController,
+  /// and the website's teacher menu has none of them).
+  static const _ownerOnly = {
+    'finance.view',
+    'subscriptions.view', 'subscriptions.update', 'subscriptions.delete',
+    'devices.view', 'devices.approve', 'devices.cancel', 'devices.reset',
+    'codes.view', 'codes.create', 'codes.edit', 'codes.delete',
+    'content.approve',
+    'instructors.view', 'instructors.create', 'instructors.edit', 'instructors.delete',
+    'settings.general', 'students.delete', 'students.archive',
+  };
+
+  /// One permission key of the website's catalog (`app/Support/Permissions.php`).
+  /// The owner has all; a teacher has all but the owner's; support has the
+  /// support ones; a supervisor has the keys given to them.
+  bool can(String key) {
+    if (!isStaff) return false;
+    if (isOwner) return true;
+    if (_role == 'support') return _supportKeys.contains(key);
+    if (isInstructor) return !_ownerOnly.contains(key);
+    return permissions?.contains(key) ?? false;
+  }
+
+  /// Any key of a section (e.g. 'students').
+  bool canAny(String section) {
+    if (isOwner || isInstructor) return can('$section.view');
+    if (_role == 'support') return _supportKeys.any((k) => k.startsWith('$section.'));
+    return permissions?.any((k) => k.startsWith('$section.')) ?? false;
+  }
+
   /// Deleting a session: the owner, or a supervisor given "delete".
   bool get canDeleteLive => isOwner || (isSupervisor && (permissions?.contains('live.delete') ?? false));
 }

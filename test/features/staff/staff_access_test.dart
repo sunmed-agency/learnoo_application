@@ -39,6 +39,21 @@ void main() {
     });
   });
 
+  test('can() follows the role: owner all, teacher not the owner\'s parts, support only support', () {
+    const owner = StaffAccess(role: 'Super Admin');
+    const teacher = StaffAccess(role: 'Instructor');
+    const support = StaffAccess(role: 'Support');
+    expect(owner.can('devices.approve') && owner.can('codes.create'), isTrue);
+    expect(teacher.can('students.view') && teacher.can('exams.grade') && teacher.can('content.edit'), isTrue);
+    expect(teacher.can('devices.view') || teacher.can('codes.view') || teacher.can('subscriptions.view') || teacher.can('content.approve'), isFalse);
+    expect(support.can('support.reply') && support.can('notifications.send'), isTrue);
+    expect(support.can('students.view') || support.can('live.view'), isFalse);
+    final supervisor = StaffAccess.fromAttributes({'role': 'Admin', 'permissions': ['codes.view', 'codes.create']});
+    expect(supervisor.can('codes.create'), isTrue);
+    expect(supervisor.can('students.view'), isFalse);
+    expect(supervisor.canAny('codes') && !supervisor.canAny('students'), isTrue);
+  });
+
   test('the splash sends a teacher or the owner to the staff home', () async {
     for (final role in ['Instructor', 'Super Admin', 'Admin']) {
       final router = SplashRouter(

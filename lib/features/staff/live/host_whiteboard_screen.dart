@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
@@ -23,10 +24,15 @@ class _Stroke {
 /// The teacher can also open pictures or a PDF and write over each page;
 /// every page keeps its own writing. Same tools as the website's board.
 class HostWhiteboardScreen extends StatefulWidget {
-  const HostWhiteboardScreen({super.key, this.pickPdf});
+  const HostWhiteboardScreen({super.key, this.pickPdf = pickPdfFromDevice});
 
-  /// Picks a PDF file from the device (null when the app has no file picker).
+  /// Picks a PDF file from the device (Files on iPhone/iPad, storage on Android).
   final Future<String?> Function()? pickPdf;
+
+  static Future<String?> pickPdfFromDevice() async {
+    final result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf']);
+    return result?.files.single.path;
+  }
 
   @override
   State<HostWhiteboardScreen> createState() => _HostWhiteboardScreenState();

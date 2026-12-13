@@ -34,7 +34,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
 # of the product and file versions while build-number is used as the build suffix.
 
-version: 1.0.10+25
+version: 1.1.0+26
 
 
 
@@ -169,6 +169,7 @@ dependencies:
   huawei_push: ^6.15.0+300
   livekit_client: ^2.3.1+hotfix.1
   flutter_webrtc: 0.12.12+hotfix.1
+  file_picker: ^11.0.3
 
 
 dev_dependencies:

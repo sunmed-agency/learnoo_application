@@ -16,7 +16,10 @@ import 'staff_live_form_screen.dart';
 /// new one. What shows follows the account's permissions; the server checks
 /// each call again.
 class StaffHomeScreen extends StatefulWidget {
-  const StaffHomeScreen({super.key});
+  const StaffHomeScreen({super.key, this.access});
+
+  /// Given when opened from the staff hub (no sign-in check, no log out here).
+  final StaffAccess? access;
 
   @override
   State<StaffHomeScreen> createState() => _StaffHomeScreenState();
@@ -32,6 +35,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _access = widget.access;
     // Staff share their screen in sessions: the students' screen protection is off for them.
     ScreenProtectionService().setStaffMode(true);
     _load();
@@ -122,7 +126,8 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
             Text(access.name, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
         ]),
         actions: [
-          IconButton(tooltip: 'profile.logout'.tr(), icon: const Icon(Icons.logout), onPressed: _logout),
+          if (widget.access == null)
+            IconButton(tooltip: 'profile.logout'.tr(), icon: const Icon(Icons.logout), onPressed: _logout),
         ],
       ),
       floatingActionButton: (access?.canCreateLive ?? false)

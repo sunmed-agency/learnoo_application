@@ -8,7 +8,7 @@ import '../../../core/widgets/country_code_field.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../auth/data/auth_repository.dart';
 import '../domain/staff_access.dart';
-import 'staff_home_screen.dart';
+import 'staff_hub_screen.dart';
 
 /// Sign-in for teachers, the platform owner and supervisors: email or phone
 /// plus password, like the website's `/login` for staff. Students keep the
@@ -79,7 +79,7 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
     }
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const StaffHomeScreen()),
+      MaterialPageRoute(builder: (_) => const StaffHubScreen()),
       (route) => false,
     );
   }

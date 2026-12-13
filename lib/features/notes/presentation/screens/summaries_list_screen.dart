@@ -71,12 +71,10 @@ class _SummariesListScreenState extends State<SummariesListScreen> {
     }
   }
 
-  List<dynamic> get _filteredItems {
-    return _notes.where((item) {
-      final attributes = item['attributes'] ?? {};
-      return attributes['type'] == 'summary';
-    }).toList();
-  }
+  /// Every note type the student's courses have, like the web's notes page and
+  /// the home section that opens this screen. It used to keep `type == 'summary'`
+  /// only, so "view all" came up empty when a course had notes but no summary.
+  List<dynamic> get _filteredItems => _notes;
 
   String _formatDate(String? dateString) {
     if (dateString == null) return '';

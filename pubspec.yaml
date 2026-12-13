@@ -34,7 +34,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
 # of the product and file versions while build-number is used as the build suffix.
 
-version: 1.1.0+26
+version: 1.1.0+27
 
 
 
@@ -287,7 +287,7 @@ flutter_launcher_icons:
   ios: true
   # Launcher icon only; the in-app logo/splash still use Logo.jpeg / Logo.png.
   image_path: "assets/images/app_icon.png"
-  adaptive_icon_background: "#0021AE"
+  adaptive_icon_background: "#00148E"
   adaptive_icon_foreground: "assets/images/app_icon_foreground.png"
   # The foreground PNG is already padded to the adaptive safe zone.
   adaptive_icon_foreground_inset: 0

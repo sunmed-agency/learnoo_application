@@ -13,10 +13,14 @@ workflows:
       flutter: 3.47.9
       xcode: latest
       cocoapods: default
+      # Stored in Codemagic (Settings → Code signing identities). The app and its
+      # ScreenShare broadcast extension each need their own App Store profile.
       ios_signing:
-        distribution_type: app_store
-        # Also fetches the profile of the ScreenShare extension (app.learnoo.ScreenShare).
-        bundle_identifier: app.learnoo
+        provisioning_profiles:
+          - learnoo_appstore
+          - learnoo_screenshare_appstore
+        certificates:
+          - learnoo-distribution
     scripts:
       - name: Get packages
         script: flutter pub get

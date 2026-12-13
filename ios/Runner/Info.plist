@@ -34,6 +34,11 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
+	<!-- A teacher sharing the whole screen: the broadcast extension and the group it shares with the app (flutter_webrtc). -->
+	<key>RTCScreenSharingExtension</key>
+	<string>app.learnoo.ScreenShare</string>
+	<key>RTCAppGroupIdentifier</key>
+	<string>group.app.learnoo</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Learnoo needs the camera so you can turn on your video in a live session.</string>
 	<key>NSMicrophoneUsageDescription</key>

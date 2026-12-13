@@ -1366,7 +1366,11 @@
     "host_board_pdf_hint": "Save PowerPoint as PDF first.",
     "host_board_prev": "Previous page",
     "host_board_next": "Next page",
-    "host_board_close_file": "Close the file"
+    "host_board_close_file": "Close the file",
+    "host_share_device": "Whole screen",
+    "host_share_device_hint": "Students see any app you open (files, slides, browser). Tap \"Start Broadcast\" in the box that appears.",
+    "host_share_app": "This app only",
+    "host_share_app_hint": "Students see the whiteboard and the files you open inside Learnoo."
   },
   "course_activation": {
     "title": "Unlock Course",

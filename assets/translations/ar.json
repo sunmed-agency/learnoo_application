@@ -1374,7 +1374,11 @@
     "host_board_pdf_hint": "البوربوينت احفظه PDF الأول.",
     "host_board_prev": "الصفحة اللي فاتت",
     "host_board_next": "الصفحة اللي بعدها",
-    "host_board_close_file": "اقفل الملف"
+    "host_board_close_file": "اقفل الملف",
+    "host_share_device": "الشاشة كلها",
+    "host_share_device_hint": "أي تطبيق تفتحه (ملفات، عروض، متصفح) الطلاب هيشوفوه. دوس «ابدأ البث» في الرسالة اللي هتظهر.",
+    "host_share_app": "التطبيق بس",
+    "host_share_app_hint": "الطلاب يشوفوا السبورة والملفات اللي تفتحها جوه Learnoo."
   },
   "course_activation": {
     "title": "فتح الدورة",

@@ -15,10 +15,15 @@ workflows:
       cocoapods: default
       ios_signing:
         distribution_type: app_store
+        # Also fetches the profile of the ScreenShare extension (app.learnoo.ScreenShare).
         bundle_identifier: app.learnoo
     scripts:
       - name: Get packages
         script: flutter pub get
+      - name: Add the screen share extension (teachers share the whole screen)
+        script: |
+          gem list -i xcodeproj >/dev/null || gem install xcodeproj --no-document
+          ruby ios/scripts/add_screen_share_extension.rb
       - name: Install pods
         script: find . -name "Podfile" -execdir pod install \;
       - name: Use the signing profiles

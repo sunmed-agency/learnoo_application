@@ -10,14 +10,15 @@ import 'package:livekit_client/livekit_client.dart';
 /// * Android: the user allows the capture (MediaProjection), then a
 ///   foreground service of type "mediaProjection" runs while sharing
 ///   (`ScreenShareService.kt`), as Android requires; the whole screen is sent.
-/// * iPhone / iPad: the app's own screen is sent (in-app capture). The
-///   whiteboard and files open inside the app, so that is what students see.
+/// * iPhone / iPad: either the whole device (the ScreenShare broadcast
+///   extension, iOS asks to start the broadcast), or only the app's own
+///   screen (in-app capture: the whiteboard and files open inside the app).
 ///
 /// Returns `null` when sharing started, or a message to show.
 class HostScreenShare {
   static const _channel = MethodChannel('com.learnoo.screen_share');
 
-  static Future<String?> start(LocalParticipant participant) async {
+  static Future<String?> start(LocalParticipant participant, {bool wholeDevice = false}) async {
     try {
       if (Platform.isAndroid) {
         final allowed = await Helper.requestCapturePermission();
@@ -31,7 +32,7 @@ class HostScreenShare {
       } else {
         await participant.setScreenShareEnabled(
           true,
-          screenShareCaptureOptions: const ScreenShareCaptureOptions(useiOSBroadcastExtension: false, maxFrameRate: 15),
+          screenShareCaptureOptions: ScreenShareCaptureOptions(useiOSBroadcastExtension: wholeDevice, maxFrameRate: 15),
         );
       }
       return null;

@@ -482,7 +482,32 @@ class _LiveKitMeetingScreenState extends State<LiveKitMeetingScreen> {
     if (local.isScreenShareEnabled()) {
       await HostScreenShare.stop(local);
     } else {
-      final problem = await HostScreenShare.start(local);
+      // iPhone / iPad: the whole device (other apps, files, slides) or only this app.
+      var wholeDevice = false;
+      if (Platform.isIOS) {
+        final choice = await showModalBottomSheet<bool>(
+          context: context,
+          builder: (c) => SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                leading: const Icon(Icons.phone_iphone),
+                title: Text('live.host_share_device'.tr()),
+                subtitle: Text('live.host_share_device_hint'.tr()),
+                onTap: () => Navigator.pop(c, true),
+              ),
+              ListTile(
+                leading: const Icon(Icons.apps),
+                title: Text('live.host_share_app'.tr()),
+                subtitle: Text('live.host_share_app_hint'.tr()),
+                onTap: () => Navigator.pop(c, false),
+              ),
+            ]),
+          ),
+        );
+        if (choice == null) return;
+        wholeDevice = choice;
+      }
+      final problem = await HostScreenShare.start(local, wholeDevice: wholeDevice);
       if (problem != null) _flash(problem);
     }
     if (mounted) setState(() {});

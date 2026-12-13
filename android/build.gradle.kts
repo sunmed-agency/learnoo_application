@@ -18,6 +18,15 @@ allprojects {
         // Huawei Push SDK (huawei_push).
         maven { url = uri("https://developer.huawei.com/repo/") }
     }
+    // livekit_client 2.3.x uses com.github.paramsen:noise, whose libnoise.so is
+    // built for 4 KB pages; Google Play rejects apps without 16 KB page support.
+    // LiveKit's own fork (same classes, 16 KB aligned) replaced it in 2.5.0+hotfix.1.
+    configurations.all {
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("com.github.paramsen:noise"))
+                .using(module("io.livekit:noise:2.0.0"))
+        }
+    }
 }
 
 val newBuildDir: Directory =

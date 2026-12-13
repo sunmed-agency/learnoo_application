@@ -65,6 +65,9 @@ class StaffAttempt {
   DateTime? get finishedAt => jsonDate(_a['finished_at']);
   bool get finished => finishedAt != null;
   double? get percentage => totalScore > 0 ? (score / totalScore * 100) : null;
+
+  /// Written answers still waiting for the teacher's mark.
+  int get pendingReview => jsonInt(_a['pending_review_count']) ?? 0;
 }
 
 class StaffAttemptsPage {
@@ -112,6 +115,9 @@ class StaffAnswer {
         scoreEarned = jsonDouble(answer['score_earned']),
         isCorrect = jsonBool(answer['is_correct']),
         feedback = jsonStr(answer['feedback']),
+        needsReview = answer['needs_review'] == true,
+        teacherComment = jsonStr(answer['admin_feedback']),
+        reviewed = answer['reviewed_at'] != null,
         selectedIds = (answer['selected_answer_ids'] is List ? answer['selected_answer_ids'] as List : const [])
             .map((e) => e.toString())
             .toSet(),
@@ -127,11 +133,14 @@ class StaffAnswer {
   final double? scoreEarned;
   final bool? isCorrect;
   final String feedback;
+  final bool needsReview;
+  final String teacherComment;
+  final bool reviewed;
   final Set<String> selectedIds;
   final List<StaffOption> options;
 
   /// A written answer the teacher still has to grade (as the website shows it).
-  bool get awaitingGrading => autoCorrect == false && isCorrect == null;
+  bool get awaitingGrading => needsReview || (autoCorrect == false && isCorrect == null && !reviewed);
   bool get isWritten => questionType == 'short_answer' || questionType == 'essay';
 
   /// What the student chose: the picked options' text, else the typed answer.

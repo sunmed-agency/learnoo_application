@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/primary_button.dart';
 import '../../data/issue_repository.dart';
+import 'my_tickets_screen.dart';
 
 /// "Contact support" — the app-side counterpart of `/student/support`.
 class SupportScreen extends StatefulWidget {
@@ -101,6 +102,13 @@ class _SupportScreenState extends State<SupportScreen> {
           ),
         ),
         iconTheme: const IconThemeData(color: AppColors.textDark),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTicketsScreen())),
+            icon: const Icon(Icons.forum_outlined, size: 18),
+            label: Text('support.my_tickets'.tr()),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

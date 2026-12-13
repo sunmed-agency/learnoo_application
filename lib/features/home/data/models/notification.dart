@@ -6,6 +6,9 @@ class NotificationData {
   final String ipAddress;
   final String createdAt;
 
+  /// The support ticket a "reply from support" notification is about.
+  final String? issueId;
+
   NotificationData({
     required this.title,
     required this.message,
@@ -13,6 +16,7 @@ class NotificationData {
     required this.device,
     required this.ipAddress,
     required this.createdAt,
+    this.issueId,
   });
 
   factory NotificationData.fromJson(Map<String, dynamic> json) {
@@ -23,6 +27,7 @@ class NotificationData {
       device: json['device']?.toString() ?? '',
       ipAddress: json['ip_address']?.toString() ?? '',
       createdAt: json['created_at']?.toString() ?? '',
+      issueId: json['issue_id']?.toString(),
     );
   }
 }

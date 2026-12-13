@@ -993,7 +993,19 @@
     "attachment_failed": "تعذّر اختيار الصورة",
     "submit": "إرسال",
     "submitted": "تم إرسال بلاغك بنجاح",
-    "submit_failed": "تعذّر إرسال البلاغ"
+    "submit_failed": "تعذّر إرسال البلاغ",
+    "my_tickets": "الشكاوي بتاعتي",
+    "no_tickets": "لسه ما بعتش أي شكوى.",
+    "ticket": "الشكوى",
+    "conversation": "المحادثة",
+    "no_replies": "لسه مفيش رد. هنبعتلك إشعار أول ما الدعم يرد.",
+    "team": "الدعم الفني",
+    "reply_hint": "اكتب ردك...",
+    "reply_failed": "ما قدرناش نبعت الرد. جرّب تاني.",
+    "replies_count": "{n} رد",
+    "status_new": "جديدة",
+    "status_working": "بنشتغل عليها",
+    "status_done": "اتحلّت"
   },
   "parent": {
     "dashboard_title": "لوحة ولي الأمر",
@@ -1963,7 +1975,16 @@
     "student_answer": "إجابة الطالب",
     "right_answer": "الإجابة الصح",
     "score_earned": "الدرجة",
-    "feedback": "ملاحظة"
+    "feedback": "ملاحظة",
+    "grade": "صحّح",
+    "regrade": "عدّل الدرجة",
+    "grade_title": "تصحيح الإجابة",
+    "grade_marks": "الدرجة (من 0 لـ {max})",
+    "grade_comment": "ملاحظة للطالب (اختياري)",
+    "grade_invalid": "اكتب درجة من 0 لحد {max}",
+    "grade_save": "احفظ",
+    "grade_saved": "الدرجة اتحفظت ومجموع الطالب اتحدّث.",
+    "teacher_comment": "ملاحظة المدرس"
   },
   "staff_overview": {
     "title": "نظرة عامة",

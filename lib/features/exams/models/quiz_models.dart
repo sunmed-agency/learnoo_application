@@ -599,11 +599,13 @@ class QuizAnswerReview {
     return QuizAnswerReview(
       questionId: questionId,
       answerText: attributes['answer_text']?.toString() ?? '',
-      isCorrect: coerceFlagOrNull(attributes['is_correct']),
+      // A written answer still waiting for the teacher has no verdict yet (the server stores `false`).
+      isCorrect: attributes['needs_review'] == true ? null : coerceFlagOrNull(attributes['is_correct']),
       scoreEarned: rawScore is num
           ? rawScore
           : num.tryParse(rawScore?.toString() ?? ''),
-      feedback: coerceString(attributes['feedback']),
+      // The teacher's comment when they marked it by hand, else the automatic one.
+      feedback: coerceString(attributes['admin_feedback']) ?? coerceString(attributes['feedback']),
       answerImages: _images(attributes, _answerImageKeys),
       feedbackImages: _images(attributes, _feedbackImageKeys),
       selectedAnswerIds: rawSelected is List

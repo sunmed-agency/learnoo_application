@@ -9,6 +9,7 @@ import 'package:learnoo/features/home/presentation/bloc/notification_state.dart'
 import 'package:learnoo/features/home/data/models/notification.dart' as notification_model;
 import 'package:learnoo/features/home/data/notification_repository.dart';
 import 'package:learnoo/core/services/websocket_service.dart';
+import '../../../support/presentation/screens/my_tickets_screen.dart';
 import 'package:learnoo/features/auth/data/auth_repository.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -428,6 +429,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         onTap: () {
           if (notification.isUnread) {
             _notificationBloc.add(MarkAsReadEvent(notification.id));
+          }
+          // A reply from support opens that ticket's conversation.
+          final issueId = notification.data.issueId;
+          if (notification.data.type == 'support-reply' && issueId != null) {
+            Navigator.push(context, MaterialPageRoute(builder: (_) => MyTicketsScreen(openIssueId: issueId)));
           }
         },
         child: Container(

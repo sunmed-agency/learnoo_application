@@ -48,6 +48,10 @@ class StaffExamsRepository {
   }
 
   /// `GET /v1/quiz-attempts/{id}/result`: the student's answers with the questions.
+  /// Marks a written answer (`POST quiz-user-answer/{id}/grade`): marks out of the question's, and a comment the student sees.
+  Future<void> grade(String answerId, double score, String comment) =>
+      _api.post('/v1/quiz-user-answer/$answerId/grade', body: {'score': score, 'feedback': comment.trim().isEmpty ? null : comment.trim()});
+
   Future<StaffAttemptResult> result(String attemptId) async {
     final body = await _api.get('/v1/quiz-attempts/$attemptId/result');
     return StaffAttemptResult(body is Map ? Map<String, dynamic>.from(body) : const {});

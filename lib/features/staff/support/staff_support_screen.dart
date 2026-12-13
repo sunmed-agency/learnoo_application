@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../support/presentation/widgets/issue_thread.dart';
 import '../domain/staff_access.dart';
 import 'data/staff_support_repository.dart';
 
@@ -362,6 +363,9 @@ class _IssueDetailScreenState extends State<_IssueDetailScreen> {
                 ),
               ]),
             ],
+            const SizedBox(height: 12),
+            // The conversation with the sender: they get the reply in the app.
+            IssueThread(issueId: issue.id, canReply: widget.access.can('support.reply')),
           ]),
         ),
       ),

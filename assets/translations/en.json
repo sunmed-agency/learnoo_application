@@ -989,7 +989,19 @@
     "attachment_failed": "Could not pick that image",
     "submit": "Send",
     "submitted": "Your report was sent",
-    "submit_failed": "Could not send your report"
+    "submit_failed": "Could not send your report",
+    "my_tickets": "My tickets",
+    "no_tickets": "You haven't sent any ticket yet.",
+    "ticket": "Ticket",
+    "conversation": "Conversation",
+    "no_replies": "No reply yet. We'll notify you as soon as support replies.",
+    "team": "Support",
+    "reply_hint": "Write your reply...",
+    "reply_failed": "Couldn't send the reply. Try again.",
+    "replies_count": "{n} replies",
+    "status_new": "New",
+    "status_working": "In progress",
+    "status_done": "Solved"
   },
   "parent": {
     "dashboard_title": "Parent dashboard",
@@ -1903,7 +1915,16 @@
     "student_answer": "Student's answer",
     "right_answer": "Correct answer",
     "score_earned": "Score",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "grade": "Grade",
+    "regrade": "Change mark",
+    "grade_title": "Grade the answer",
+    "grade_marks": "Marks (0 to {max})",
+    "grade_comment": "Comment for the student (optional)",
+    "grade_invalid": "Enter marks from 0 to {max}",
+    "grade_save": "Save",
+    "grade_saved": "Mark saved and the student's total updated.",
+    "teacher_comment": "Teacher's comment"
   },
   "staff_overview": {
     "title": "Overview",

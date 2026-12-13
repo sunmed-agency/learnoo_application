@@ -70,7 +70,7 @@ class _StaffExamsScreenState extends State<StaffExamsScreen> {
   }
 
   void _results(StaffExam exam) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => _ResultsScreen(exam: exam)));
+      Navigator.push(context, MaterialPageRoute(builder: (_) => _ResultsScreen(exam: exam, access: _access)));
 
   /// Subjects that have at least one of the loaded exams, in the subjects' order.
   List<StaffCourse> get _subjects {
@@ -237,9 +237,10 @@ String _num(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStr
 // ---------------------------------------------------------------------------
 
 class _ResultsScreen extends StatefulWidget {
-  const _ResultsScreen({required this.exam});
+  const _ResultsScreen({required this.exam, required this.access});
 
   final StaffExam exam;
+  final StaffAccess access;
 
   @override
   State<_ResultsScreen> createState() => _ResultsScreenState();
@@ -332,7 +333,10 @@ class _ResultsScreenState extends State<_ResultsScreen> {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _AttemptScreen(attempt: a, examTitle: widget.exam.title))),
+        onTap: () async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => _AttemptScreen(attempt: a, examTitle: widget.exam.title, access: widget.access)));
+          _load();
+        },
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: staffCardDecoration(),
@@ -355,6 +359,11 @@ class _ResultsScreenState extends State<_ResultsScreen> {
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text('${_num(a.score)} / ${_num(a.totalScore)}', style: TextStyle(fontWeight: FontWeight.bold, color: color)),
               if (pct != null) Text('${pct.round()}%', style: const TextStyle(fontSize: 12, color: staffMuted)),
+              if (a.pendingReview > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: StaffBadge('staff_exams.awaiting_count'.tr(namedArgs: {'n': '${a.pendingReview}'}), const Color(0xFFD97706), icon: Icons.hourglass_top),
+                ),
             ]),
             const Icon(Icons.chevron_right, color: staffMuted),
           ]),
@@ -369,10 +378,11 @@ class _ResultsScreenState extends State<_ResultsScreen> {
 // ---------------------------------------------------------------------------
 
 class _AttemptScreen extends StatefulWidget {
-  const _AttemptScreen({required this.attempt, required this.examTitle});
+  const _AttemptScreen({required this.attempt, required this.examTitle, required this.access});
 
   final StaffAttempt attempt;
   final String examTitle;
+  final StaffAccess access;
 
   @override
   State<_AttemptScreen> createState() => _AttemptScreenState();
@@ -478,9 +488,88 @@ class _AttemptScreenState extends State<_AttemptScreen> {
         if (a.scoreEarned != null)
           _line('staff_exams.score_earned'.tr(),
               a.questionScore != null ? '${_num(a.scoreEarned!)} / ${_num(a.questionScore!)}' : _num(a.scoreEarned!)),
-        if (a.feedback.isNotEmpty) _line('staff_exams.feedback'.tr(), a.feedback),
+        if (a.teacherComment.isNotEmpty) _line('staff_exams.teacher_comment'.tr(), a.teacherComment)
+        else if (a.feedback.isNotEmpty && !a.isWritten) _line('staff_exams.feedback'.tr(), a.feedback),
+        if (a.isWritten && widget.access.can('exams.grade') && a.questionScore != null)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: FilledButton.tonalIcon(
+                onPressed: () => _grade(a),
+                icon: const Icon(Icons.rate_review_outlined, size: 18),
+                label: Text(a.reviewed ? 'staff_exams.regrade'.tr() : 'staff_exams.grade'.tr()),
+              ),
+            ),
+          ),
       ]),
     );
+  }
+
+  /// The teacher's mark on a written answer: marks out of the question's and a comment for the student.
+  Future<void> _grade(StaffAnswer a) async {
+    final max = a.questionScore!;
+    final scoreText = TextEditingController(text: a.reviewed && a.scoreEarned != null ? _num(a.scoreEarned!) : '');
+    final comment = TextEditingController(text: a.teacherComment);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (c) {
+        String? error;
+        var saving = false;
+        return StatefulBuilder(builder: (c, setDialog) => AlertDialog(
+              title: Text('staff_exams.grade_title'.tr()),
+              content: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(a.answerText.isEmpty ? '—' : a.answerText, style: const TextStyle(color: Color(0xFF334155))),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: scoreText,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(labelText: 'staff_exams.grade_marks'.tr(namedArgs: {'max': _num(max)}), errorText: error, border: const OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: comment,
+                    maxLines: 3,
+                    maxLength: 2000,
+                    decoration: InputDecoration(labelText: 'staff_exams.grade_comment'.tr(), border: const OutlineInputBorder()),
+                  ),
+                ]),
+              ),
+              actions: [
+                TextButton(onPressed: saving ? null : () => Navigator.pop(c, false), child: Text('common.cancel'.tr())),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final value = double.tryParse(scoreText.text.trim().replaceAll(',', '.'));
+                          if (value == null || value < 0 || value > max) {
+                            setDialog(() => error = 'staff_exams.grade_invalid'.tr(namedArgs: {'max': _num(max)}));
+                            return;
+                          }
+                          setDialog(() => saving = true);
+                          try {
+                            await _repo.grade(a.id, value, comment.text);
+                            if (c.mounted) Navigator.pop(c, true);
+                          } catch (e) {
+                            setDialog(() {
+                              saving = false;
+                              error = StaffExamsRepository.messageOf(e);
+                            });
+                          }
+                        },
+                  child: Text('staff_exams.grade_save'.tr()),
+                ),
+              ],
+            ));
+      },
+    );
+    scoreText.dispose();
+    comment.dispose();
+    if (saved == true) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('staff_exams.grade_saved'.tr())));
+      _load();
+    }
   }
 
   Widget _line(String label, String value) => Padding(

@@ -1,4 +1,5 @@
 import '../../../../core/utils/coerce.dart';
+import '../../../../core/services/server_clock.dart';
 
 /// A scheduled or running live session (`GET /v1/live-room`).
 ///
@@ -163,7 +164,7 @@ class LiveRoom {
   }
 
   String get formattedTime {
-    final now = DateTime.now();
+    final now = ServerClock.now();
     final localStartedAt = startedAt.toLocal();
     final localEndedAt = endedAt.toLocal();
 

@@ -2,14 +2,12 @@ import '../../../course_content/domain/library_material.dart';
 import '../../../course_content/presentation/screens/library_material_detail_screen.dart';
 import 'package:flutter/material.dart';
 
-import '../../../course_content/domain/course_visibility.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/cover_image.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import '../../../../core/network/api_client.dart';
 import '../../../../core/services/student_scope.dart';
 import '../../../../core/utils/coerce.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -17,8 +15,6 @@ import '../../../../core/widgets/feature_provider.dart';
 import '../../../auth/data/auth_repository.dart';
 import 'notifications_screen.dart';
 import '../../../schedules/presentation/schedules.dart';
-import '../../../course_content/data/course_repository.dart';
-import '../../../course_content/data/library_repository.dart';
 import '../../../course_content/presentation/screens/course_detail_screen.dart';
 import '../../../course_content/presentation/screens/electronic_library_screen.dart';
 import '../../../course_content/presentation/screens/lecture_detail_screen.dart';
@@ -28,23 +24,19 @@ import '../../../course_content/domain/chapter_access.dart';
 import '../../../../core/network/api_constants.dart';
 import '../../../course_content/presentation/screens/live_session_detail_screen.dart';
 import '../../../course_content/presentation/widgets/live_room_widgets.dart';
-import '../../../course_content/data/chapter_repository.dart';
-import '../../../course_content/data/live_room_repository.dart';
 import '../../../course_content/data/models/live_room.dart';
 import '../../../community/data/models/post_model.dart';
 import '../../../community/presentation/screens/community_screen.dart';
 import '../../../community/presentation/widgets/subject_links_sheet.dart';
-import '../../../exams/data/exam_repository.dart';
 import '../../../exams/domain/usecases/exam_access_usecase.dart';
 import '../../../exams/models/quiz_models.dart';
 import '../../../exams/presentation/screens/exams_list_screen.dart';
 import '../../../exams/presentation/widgets/exam_countdown.dart';
-import '../../../notes/data/notes_repository.dart';
-import '../../../notes/domain/note_courses.dart';
 import '../../../notes/presentation/screens/summaries_list_screen.dart';
 import '../../../notes/presentation/screens/summary_detail_screen.dart';
 import '../../../profile/presentation/screens/my_profile_screen.dart';
 import '../../data/department_repository.dart';
+import '../../data/student_home_repository.dart';
 import '../../domain/continue_watching_access.dart';
 import '../../domain/home_sections.dart';
 import '../../../../core/services/app_config_service.dart';
@@ -63,14 +55,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _schedulesKey = GlobalKey<ScheduleListState>();
   final _authRepository = AuthRepository();
-  final _courseRepository = CourseRepository();
   final _departmentRepository = DepartmentRepository();
-  final _notesRepository = NotesRepository();
-  final _libraryRepository = LibraryRepository();
-  final _chapterRepository = ChapterRepository();
+  final _homeRepository = StudentHomeRepository();
   final _searchRepository = SearchRepository();
-  final _liveRoomRepository = LiveRoomRepository();
-  final _examRepository = ExamRepository();
   final _examAccessUseCase = ExamAccessUseCase();
   bool _isLoading = true;
   bool _isContinueWatchingLoading = true;
@@ -138,311 +125,82 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _loadCourses() async {
-    setState(() => _isCoursesLoading = true);
-    try {
-      final result = await _courseRepository.getActivatedCourses();
-      if (result['success'] && mounted) {
-        setState(() {
-          // Draft courses never reach a student on the website.
-          _courses = visibleStudentCourses(result['data'] ?? []);
-          _isCoursesLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isCoursesLoading = false);
+  /// Every home section, built on the server (`GET /v1/student/home`).
+  ///
+  /// The sections come narrowed to the student's own courses, ordered and cut
+  /// to the owner's limits, so what shows is decided on the server and changes
+  /// there without a store release; the app only draws it. Offline, the last
+  /// copy is shown. A section the server could not build (`null`) keeps what
+  /// is already on screen.
+  Future<void> _loadHome() async {
+    final result = await _homeRepository.load();
+    if (!mounted) return;
+    final home = result['success'] == true && result['data'] is Map
+        ? Map<String, dynamic>.from(result['data'] as Map)
+        : const <String, dynamic>{};
+
+    List<dynamic>? rows(String key) =>
+        home[key] is List ? home[key] as List : null;
+    List<T> parse<T>(List<dynamic> items, T Function(Map<String, dynamic>) of) {
+      final parsed = <T>[];
+      for (final item in items) {
+        if (item is! Map) continue;
+        try {
+          parsed.add(of(Map<String, dynamic>.from(item)));
+        } catch (_) {
+          // One odd row must not empty the whole section.
+        }
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isCoursesLoading = false);
-      }
+      return parsed;
     }
+
+    final enrolled = <String>{
+      for (final id in rows('enrolled_course_ids') ?? const [])
+        if (coerceId(id) != null) coerceId(id)!,
+    };
+
+    setState(() {
+      final courses = rows('courses');
+      if (home.isNotEmpty) {
+        _scope = StudentScope(
+          visibleCourseIds: enrolled,
+          enrolledCourseIds: enrolled,
+          courses: courses ?? const [],
+        );
+      }
+      if (courses != null) _courses = courses;
+      if (rows('continue_watching') case final r?) _continueWatchingList = r;
+      if (rows('notes') case final r?) _notes = r;
+      if (rows('libraries') case final r?) _libraries = r;
+      if (rows('latest_posts') case final r?) {
+        _latestPosts = parse(r, Post.fromJson);
+      }
+      if (rows('latest_exams') case final r?) {
+        _latestExams = parse(r, Quiz.fromJson);
+      }
+      if (rows('live_classes') case final r?) {
+        _liveClasses = parse(r, LiveRoom.fromJson);
+      }
+      _isCoursesLoading = false;
+      _isContinueWatchingLoading = false;
+      _isNotesLoading = false;
+      _isLibrariesLoading = false;
+      _isLatestPostsLoading = false;
+      _isLatestExamsLoading = false;
+      _isLiveClassesLoading = false;
+    });
   }
+
+  /// Sections that refresh after an action (a lesson unlocked, a live room
+  /// activated) reload the whole home: one request.
+  Future<void> _loadLiveClasses() => _loadHome();
+  Future<void> _loadContinueWatching() => _loadHome();
 
   @override
   void initState() {
     super.initState();
-    // The scope has to land before the sections that filter through it, so
-    // nothing flashes content from a course the student is not enrolled in.
-    _loadScopeThenSections();
+    _loadHome();
     _loadUserData();
-    // The student's courses need nothing from the profile: asked for at once
-    // instead of after the profile and the subjects.
-    _loadCourses();
-  }
-
-  /// Loads the student's course scope, then every section that filters by it.
-  ///
-  /// The web builds `enrolledCourseIds` once and narrows continue-watching,
-  /// notes, library, live sessions and the subject tree through it
-  /// (`app/[locale]/student/page.tsx`). Without this the app showed material
-  /// for courses the student never activated.
-  Future<void> _loadScopeThenSections() async {
-    try {
-      final scope = await StudentScopeService().load();
-      if (mounted) setState(() => _scope = scope);
-    } catch (_) {
-      // Fall through with an empty scope; sections handle it below.
-    }
-
-    if (!mounted) return;
-    await Future.wait([
-      _loadLiveClasses(),
-      _loadNotes(),
-      _loadLibraries(),
-      _loadContinueWatching(),
-      _loadLatestPosts(),
-      _loadLatestExams(),
-    ]);
-  }
-
-  /// Filters a list by the course id each item carries.
-  ///
-  /// Once the scope has loaded this is strict, exactly like the web: an item
-  /// with no course id, or one pointing at a course the student has not
-  /// activated, is dropped — and a student enrolled in nothing sees empty
-  /// sections rather than the whole catalogue. Only a scope that never loaded
-  /// (offline, or the call failed) lets the list through untouched.
-  List<dynamic> _keepEnrolled(
-    List<dynamic> items,
-    dynamic Function(dynamic item) courseIdOf,
-  ) {
-    if (!_scope.isLoaded) return items;
-    return items.where((item) => _scope.isEnrolled(courseIdOf(item))).toList();
-  }
-
-  /// Same, for items that can name several courses.
-  ///
-  /// A note reaches the student through `course_id`, but the dashboard also
-  /// attaches it through `course_ids` / `courses` / a `course` relation, and
-  /// those rows were dropped because only the flat id was read.
-  List<dynamic> _keepEnrolledAny(
-    List<dynamic> items,
-    List<String> Function(dynamic item) courseIdsOf,
-  ) {
-    if (!_scope.isLoaded) return items;
-    return items.where((item) {
-      final ids = courseIdsOf(item);
-      if (ids.isEmpty) return false;
-      return ids.any(_scope.isEnrolled);
-    }).toList();
-  }
-
-  /// The three newest posts from the student's own courses.
-  ///
-  /// The web's `getLatestGeneralPosts` keeps top-level, published posts whose
-  /// `course_id` is empty. Two things made that wrong in practice:
-  ///
-  ///  * Admin posts are attached through the multi-select `course_ids` /
-  ///    `courses` (`app/(admin)/community/page.tsx`), leaving `course_id`
-  ///    null — so a post aimed at other courses passed as "general" and
-  ///    reached students who are not enrolled in them.
-  ///  * A reply is a post with a `parent_id` (`commentsApi`). A reply whose
-  ///    parent link arrives in another shape (`parent` relation, a
-  ///    relationships block) was read as top-level and rendered as a post —
-  ///    the admin's comment showing on home.
-  ///
-  /// So the raw rows are read here: anything with a parent in any shape is a
-  /// comment and never shown, and a post must belong to at least one course
-  /// the student activated. A post attached to no course at all is not shown
-  /// either (the client asked for course posts only); flip
-  /// [_showCourselessPosts] to restore the website's general-post behaviour.
-  static const bool _showCourselessPosts = false;
-
-  Future<void> _loadLatestPosts() async {
-    setState(() => _isLatestPostsLoading = true);
-    try {
-      final payload = await ApiClient().get(
-        ApiConstants.posts,
-        fallback: 'errors.failed_fetch_posts'.tr(),
-      );
-      if (!mounted) return;
-
-      final posts = <Post>[];
-      for (final raw in unwrapList(payload)) {
-        if (raw is! Map) continue;
-        final row = Map<String, dynamic>.from(raw);
-        if (_rawPostIsReply(row)) continue;
-
-        final Post post;
-        try {
-          post = Post.fromJson(row);
-        } catch (_) {
-          continue;
-        }
-        if (post.attributes.parentId != null) continue;
-        if (post.attributes.status != 'published') continue;
-
-        final courseIds = _rawPostCourseIds(row);
-        if (courseIds.isEmpty) {
-          if (!_showCourselessPosts) continue;
-        } else if (_scope.isLoaded && !_scope.isAnyEnrolled(courseIds)) {
-          continue;
-        }
-        posts.add(post);
-      }
-
-      posts.sort(
-        (a, b) => b.attributes.createdAt.compareTo(a.attributes.createdAt),
-      );
-
-      setState(() {
-        _latestPosts = posts
-            .take(AppConfigService().config.limit('latest_posts'))
-            .toList();
-        _isLatestPostsLoading = false;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _isLatestPostsLoading = false);
-    }
-  }
-
-  /// True when a raw `/v1/post` row is a reply, whatever shape its parent
-  /// link takes: `parent_id` / `parent_post_id` on the row or its attributes,
-  /// a `parent` relation, or a JSON:API `relationships.parent`.
-  static bool _rawPostIsReply(Map<String, dynamic> row) {
-    bool present(dynamic value) {
-      if (value == null) return false;
-      if (value is Map) {
-        final data = value['data'];
-        return present(value['id'] ?? (data is Map ? data['id'] : null));
-      }
-      final s = value.toString().trim();
-      return s.isNotEmpty && s != '0' && s != 'null';
-    }
-
-    final attrs = row['attributes'];
-    final sources = <Map>[row, if (attrs is Map) attrs];
-    for (final source in sources) {
-      if (present(source['parent_id']) ||
-          present(source['parent_post_id']) ||
-          present(source['parent'])) {
-        return true;
-      }
-    }
-    final relationships = row['relationships'];
-    if (relationships is Map && present(relationships['parent'])) return true;
-    return false;
-  }
-
-  /// Every course a raw post row is attached to: `course_id`, the admin's
-  /// multi-select `course_ids`, and the inline `courses` / `course` objects.
-  static List<String> _rawPostCourseIds(Map<String, dynamic> row) {
-    final attrs = row['attributes'] is Map
-        ? Map<String, dynamic>.from(row['attributes'] as Map)
-        : row;
-    final ids = <String>{};
-
-    void addId(dynamic raw) {
-      if (raw is Map) {
-        final data = raw['data'];
-        if (data is List) {
-          data.forEach(addId);
-          return;
-        }
-        addId(raw['id'] ?? (data is Map ? data['id'] : null));
-        return;
-      }
-      final id = coerceId(raw);
-      if (id != null && id != '0') ids.add(id);
-    }
-
-    addId(attrs['course_id']);
-    final many = attrs['course_ids'] ?? attrs['courses_ids'];
-    if (many is List) many.forEach(addId);
-    final courses = attrs['courses'];
-    if (courses is List) {
-      courses.forEach(addId);
-    } else if (courses is Map) {
-      addId(courses);
-    }
-    final course = attrs['course'];
-    if (course is Map) addId(course);
-    return ids.toList();
-  }
-
-  /// The newest non-expired exams for the student's own courses, matching
-  /// `getLatestStudentExams` plus the home page's enrolled-course filter.
-  Future<void> _loadLatestExams() async {
-    setState(() => _isLatestExamsLoading = true);
-    try {
-      // Every server page: the first one may hold only other courses' exams.
-      final result = await _examRepository.getAllQuizzes();
-      if (result['success'] == true && mounted) {
-        final all = (result['data'] as List<Quiz>?) ?? const <Quiz>[];
-
-        final upcoming = all.where((quiz) {
-          if (quiz.isExpired) return false;
-          if (!_scope.isLoaded) return true;
-          final ids = <dynamic>[
-            ...quiz.courseIds,
-            if (quiz.courseId != null) quiz.courseId,
-          ];
-          // An exam attached to no course at all is hidden, like on the web.
-          return ids.isNotEmpty && _scope.isAnyEnrolled(ids);
-        }).toList()..sort((a, b) => b.startTime.compareTo(a.startTime));
-
-        setState(() {
-          _latestExams = upcoming
-              .take(AppConfigService().config.limit('latest_exams'))
-              .toList();
-          _isLatestExamsLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLatestExamsLoading = false);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _isLatestExamsLoading = false);
-    }
-  }
-
-  Future<void> _loadLibraries() async {
-    setState(() => _isLibrariesLoading = true);
-    try {
-      final result = await _libraryRepository.getLibraries();
-      if (result['success'] && mounted) {
-        final all = (result['data'] ?? []) as List<dynamic>;
-        // Scoped on every course the material is attached to (`course_ids`),
-        // not just `course_id`, which multi-course materials leave empty —
-        // the same rule the full library screen applies.
-        final published = all.where(libraryIsPublished).toList();
-        setState(() {
-          _libraries = _scope.isLoaded
-              ? published
-                    .where(
-                      (item) => _scope.isAnyEnrolled(libraryCourseIds(item)),
-                    )
-                    .toList()
-              : published;
-          _isLibrariesLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLibrariesLoading = false);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLibrariesLoading = false);
-      }
-    }
-  }
-
-  Future<void> _loadNotes() async {
-    setState(() => _isNotesLoading = true);
-    try {
-      final result = await _notesRepository.getNotes();
-      if (result['success'] && mounted) {
-        final all = (result['data'] ?? []) as List<dynamic>;
-        setState(() {
-          _notes = _keepEnrolledAny(all, noteCourseIds);
-          _isNotesLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isNotesLoading = false);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isNotesLoading = false);
-      }
-    }
   }
 
   Future<void> _loadSubjects() async {
@@ -485,26 +243,6 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSubjectsLoading = false);
-      }
-    }
-  }
-
-  Future<void> _loadLiveClasses() async {
-    setState(() => _isLiveClassesLoading = true);
-    try {
-      final result = await _liveRoomRepository.getLiveRooms();
-      if (result['success'] && mounted) {
-        final all = result['data'] as List<LiveRoom>;
-        setState(() {
-          _liveClasses = liveRoomsForHome(all, _scope);
-          _isLiveClassesLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLiveClassesLoading = false);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLiveClassesLoading = false);
       }
     }
   }
@@ -3585,39 +3323,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await Future.wait<void>([
       _schedulesKey.currentState?.refresh() ?? Future<void>.value(),
       _loadUserData(),
-      _loadCourses(),
-      _loadLiveClasses(),
-      _loadNotes(),
-      _loadLibraries(),
-      _loadContinueWatching(),
+      _loadHome(),
     ]);
-  }
-
-  Future<void> _loadContinueWatching() async {
-    setState(() => _isContinueWatchingLoading = true);
-    try {
-      final result = await _chapterRepository.getUserProgress();
-      if (result['success'] && mounted) {
-        final all = (result['data'] ?? []) as List<dynamic>;
-        setState(() {
-          // Progress rows reach the course through the chapter they belong to.
-          _continueWatchingList = _keepEnrolled(all, (item) {
-            if (item is! Map) return null;
-            final attrs = item['attributes'];
-            if (attrs is! Map) return null;
-            final chapter = attrs['chapter']?['data']?['attributes'];
-            return chapter is Map ? chapter['course_id'] : null;
-          });
-          _isContinueWatchingLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isContinueWatchingLoading = false);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isContinueWatchingLoading = false);
-      }
-    }
   }
 
   void _navigateToLectureDetail(dynamic progressItem) {

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/api_constants.dart';
+import 'server_clock.dart';
 
 /// What the server may change in the app without a store release
 /// (`GET /v1/app-config`): timings, option lists, the order of the home
@@ -496,6 +497,7 @@ class AppConfigService extends ChangeNotifier {
 
       final body = jsonDecode(response.body);
       final data = body is Map ? body['data'] : null;
+      if (data is Map) ServerClock.sync(data['server_time']);
       final parsed = AppConfig.tryParse(data);
       if (parsed == null) return false;
 

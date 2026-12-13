@@ -15,6 +15,7 @@
 library;
 
 import '../../../core/utils/coerce.dart';
+import '../../../core/services/server_clock.dart';
 
 /// How the backend described this exam's visibility.
 enum QuizVisibility {
@@ -236,7 +237,7 @@ QuizBucket classifyQuiz(
   DateTime? now,
 }) {
   final attrs = quizAttributes(quiz);
-  final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  final nowMs = (now ?? ServerClock.now()).millisecondsSinceEpoch;
 
   if (quizRequiresActivationWithEnrolled(attrs, enrolledCourseIds)) {
     // An `included` exam can be unlocked by activating the course; a private

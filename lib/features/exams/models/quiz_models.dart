@@ -2,6 +2,7 @@ import '../../../core/utils/coerce.dart';
 import '../domain/exam_media_url.dart';
 import '../domain/exam_timer.dart';
 import '../domain/quiz_activation_lock.dart';
+import '../../../core/services/server_clock.dart';
 
 // Quiz/Exam Model
 enum QuizStatus { upcoming, available, expired, noAttempts }
@@ -141,13 +142,13 @@ class Quiz {
 
   // Check if quiz is currently available based on start/end time
   bool get isAvailable {
-    final now = DateTime.now().toUtc();
+    final now = ServerClock.now().toUtc();
     return now.isAfter(startTime) && now.isBefore(endTime);
   }
 
   // Check if quiz has expired
   bool get isExpired {
-    final now = DateTime.now().toUtc();
+    final now = ServerClock.now().toUtc();
     return now.isAfter(endTime);
   }
 

@@ -28,15 +28,19 @@ class NotesRepository {
   }
 
   /// `GET /v1/note`, optionally scoped to one course.
-  Future<Map<String, dynamic>> getNotes({int? courseId}) async {
+  ///
+  /// [mine]: only the student's own courses, newest first, decided on the
+  /// server (`?mine=1`).
+  Future<Map<String, dynamic>> getNotes({int? courseId, bool mine = false}) async {
     final token = await _authRepository.getToken();
     if (token == null) return {'success': false, 'message': 'errors.no_token'.tr()};
 
+    final query = <String, String>{
+      if (courseId != null) 'course_id': courseId.toString(),
+      if (mine) 'mine': '1',
+    };
     final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.notes}')
-        .replace(
-      queryParameters:
-          courseId == null ? null : {'course_id': courseId.toString()},
-    );
+        .replace(queryParameters: query.isEmpty ? null : query);
 
     try {
       final response = await http.get(

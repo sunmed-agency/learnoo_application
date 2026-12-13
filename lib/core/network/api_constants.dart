@@ -79,6 +79,8 @@ class ApiConstants {
 
   // User progress endpoint
   static const String userProgress = '/v1/user-progress';
+  /// The student home page, every section built on the server.
+  static const String studentHome = '/v1/student/home';
 
   // Live room endpoints
   static const String liveRooms = '/v1/live-room';

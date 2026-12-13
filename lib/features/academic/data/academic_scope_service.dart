@@ -7,7 +7,6 @@ import '../../../core/local/hive_boxes.dart';
 import '../../../core/services/student_scope.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/domain/student_profile.dart';
-import '../../exams/data/exam_filter_service.dart';
 
 /// The student's academic selection: university, centre, faculty, department.
 ///
@@ -76,7 +75,6 @@ class AcademicScopeService {
   /// Drops every in-memory and on-disk cache built for the previous selection.
   Future<void> invalidateCaches() async {
     StudentScopeService().invalidate();
-    ExamFilterService.clearCache();
 
     for (final name in scopedBoxes) {
       try {

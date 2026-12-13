@@ -4,7 +4,6 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../../../core/utils/media_url.dart';
 import '../widgets/note_attachment_preview.dart';
 import 'package:shimmer/shimmer.dart';
-import '../../../../core/services/student_scope.dart';
 import '../../data/notes_repository.dart';
 import 'summary_detail_screen.dart';
 
@@ -37,20 +36,11 @@ class _SummariesListScreenState extends State<SummariesListScreen> {
     });
 
     try {
-      final scope = await StudentScopeService().load();
-      final result = await _notesRepository.getNotes();
+      // The server keeps the student's own courses' notes, newest first.
+      final result = await _notesRepository.getNotes(mine: true);
       if (result['success'] && mounted) {
-        final all = (result['data'] as List?) ?? const [];
         setState(() {
-          _notes = scope.isLoaded
-              ? all.where((note) {
-                  final attributes =
-                      note is Map ? (note['attributes'] ?? note) : null;
-                  final courseId =
-                      attributes is Map ? attributes['course_id'] : null;
-                  return scope.isEnrolled(courseId);
-                }).toList()
-              : all;
+          _notes = (result['data'] as List?) ?? const [];
           _isLoading = false;
         });
       } else if (mounted) {

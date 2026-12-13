@@ -18,6 +18,7 @@
 library;
 
 import '../../../core/utils/coerce.dart';
+import '../../../core/services/server_clock.dart';
 
 /// Placeholder the API returns when a chapter has no video attached.
 const String _noVideoPlaceholder = 'https://api.learnoo.app/storage';
@@ -555,7 +556,7 @@ bool isChapterScheduleReleased(dynamic chapter, {DateTime? now}) {
   if (raw == null || raw.isEmpty) return true;
   final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
   if (parsed == null) return true;
-  return !parsed.isAfter(now ?? DateTime.now());
+  return !parsed.isAfter(now ?? ServerClock.now());
 }
 
 /// A schedule timestamp as the website reads it
@@ -590,7 +591,7 @@ bool isChapterHiddenFromStudent(dynamic chapter, {DateTime? now}) {
   if (state == 'not_published') return true;
   if (state == 'outside_schedule') return true;
 
-  final reference = now ?? DateTime.now();
+  final reference = now ?? ServerClock.now();
 
   // `attrs.schedule ?? attrs.schedule_start`: only a missing `schedule`
   // falls through to `schedule_start`.
@@ -624,7 +625,7 @@ List<dynamic> studentVisibleChapters(dynamic lecture, {DateTime? now}) {
       : raw is Map && raw['data'] is List
           ? raw['data'] as List
           : const [];
-  final reference = now ?? DateTime.now();
+  final reference = now ?? ServerClock.now();
   return list
       .where(
         (ch) => ch is Map && !isChapterHiddenFromStudent(ch, now: reference),

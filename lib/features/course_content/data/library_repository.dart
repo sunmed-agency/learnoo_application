@@ -16,11 +16,19 @@ class LibraryRepository {
   ///
   /// [courseId] mirrors `getCourseLibrary` on the web, which the course
   /// details page's Library tab calls with `?course_id=`.
-  Future<Map<String, dynamic>> getLibraries({int? courseId}) async {
+  ///
+  /// [mine]: only published materials of the student's own courses, decided
+  /// on the server (`?mine=1`).
+  Future<Map<String, dynamic>> getLibraries({int? courseId, bool mine = false}) async {
     try {
       final data = await ApiClient().get(
         ApiConstants.libraries,
-        query: courseId == null ? null : {'course_id': courseId},
+        query: courseId == null && !mine
+            ? null
+            : {
+                if (courseId != null) 'course_id': courseId,
+                if (mine) 'mine': 1,
+              },
         fallback: 'errors.failed_fetch_libraries'.tr(),
       );
       return {'success': true, 'data': unwrapList(data)};

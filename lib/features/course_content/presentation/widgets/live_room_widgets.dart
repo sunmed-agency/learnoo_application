@@ -10,6 +10,7 @@ import '../../../../core/services/app_config_service.dart';
 import '../../../../core/widgets/countdown_tiles.dart';
 import '../../data/live_room_repository.dart';
 import '../../data/models/live_room.dart';
+import '../../../../core/services/server_clock.dart';
 
 /// Shared pieces of the student live-session UI, matching the website's
 /// `app/[locale]/student/live-sessions` pages.
@@ -270,7 +271,7 @@ class _LiveRoomTimerBannerState extends State<LiveRoomTimerBanner> {
 
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      final nowUtc = DateTime.now().toUtc();
+      final nowUtc = ServerClock.now().toUtc();
       final isUpcoming = widget.startTime.isAfter(nowUtc);
       if (!isUpcoming && !_reached) {
         _reached = true;
@@ -284,7 +285,7 @@ class _LiveRoomTimerBannerState extends State<LiveRoomTimerBanner> {
   Widget build(BuildContext context) {
     if (widget.isEnded) return const SizedBox.shrink();
 
-    final nowUtc = DateTime.now().toUtc();
+    final nowUtc = ServerClock.now().toUtc();
     final difference = widget.startTime.difference(nowUtc);
     final isUpcoming = difference.inSeconds > 0;
     final isDark = AppColors.isDark(context);
@@ -429,7 +430,7 @@ class _LiveRoomCourseCardState extends State<LiveRoomCourseCard> {
   Widget build(BuildContext context) {
     final room = widget.room;
     final start = room.startedAtValue;
-    final nowUtc = DateTime.now().toUtc();
+    final nowUtc = ServerClock.now().toUtc();
     final left = start?.difference(nowUtc);
     final isLiveByTime =
         start != null && left != null && left.inSeconds <= 0 && !room.isEnded;
@@ -902,7 +903,7 @@ class _LiveHomeCardState extends State<LiveHomeCard> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       final start = widget.room.startedAtValue;
-      if (start == null || !DateTime.now().toUtc().isBefore(start)) {
+      if (start == null || !ServerClock.now().toUtc().isBefore(start)) {
         _timer?.cancel();
       }
       setState(() {});
@@ -954,7 +955,7 @@ class _LiveHomeCardState extends State<LiveHomeCard> {
       }
     }
 
-    final left = start?.difference(DateTime.now().toUtc());
+    final left = start?.difference(ServerClock.now().toUtc());
     final isLive = start != null && (left == null || left.inSeconds <= 0);
 
     return Container(

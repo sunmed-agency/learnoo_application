@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/services/app_config_service.dart';
 import '../../../../core/widgets/countdown_tiles.dart';
+import '../../../../core/services/server_clock.dart';
 
 /// Formats the time left until an exam opens, exactly like the website's
 /// `useCountdown` (`src/hooks/useCountdown.ts`):
@@ -98,7 +99,7 @@ class _ExamCountdownState extends State<ExamCountdown> {
     super.dispose();
   }
 
-  Duration _computeRemaining() => widget.startTime.difference(DateTime.now());
+  Duration _computeRemaining() => widget.startTime.difference(ServerClock.now());
 
   void _start() {
     _remaining = _computeRemaining();

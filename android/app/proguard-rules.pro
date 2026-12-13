@@ -14,3 +14,7 @@
 -dontwarn com.huawei.hianalytics.**
 -dontwarn com.huawei.libcore.io.**
 -dontwarn com.huawei.hms.availableupdate.UpdateAdapterMgr
+
+# Huawei Push Kit's encryption helper refers to BouncyCastle only as an option
+# it checks for at run time; the app does not ship BouncyCastle.
+-dontwarn org.bouncycastle.crypto.**

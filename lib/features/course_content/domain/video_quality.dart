@@ -9,7 +9,7 @@ library;
 import 'package:better_player_plus/better_player_plus.dart';
 
 /// Standard quality heights up to 1080p, ensuring at least four qualities are always available.
-const List<int> kDefaultQualityHeights = [1080, 720, 480, 360, 240];
+const List<int> kDefaultQualityHeights = [1080, 720, 480, 360, 240, 144];
 
 /// One selectable entry of the quality menu.
 class VideoQualityOption {
@@ -159,9 +159,13 @@ VideoQualityOption? playableQualityOption(
       .toList()
     ..sort((a, b) => (b.height ?? 0).compareTo(a.height ?? 0));
   if (real.isEmpty) return null;
+  // Owner's rule (16 Dec 2026), same on the website: 1080p, 720p and 480p
+  // play the best copy (480p); 360p, 240p and 144p play the light one (240p).
+  // A video with a single copy plays it whatever is picked.
   final target = option.height ?? 0;
-  for (final o in real) {
-    if ((o.height ?? 0) <= target) return o;
-  }
-  return real.last;
+  return target >= kHighQualityTierHeight ? real.first : real.last;
 }
+
+/// Picks at or above this height play the video's best copy; lower picks
+/// play its lightest one.
+const int kHighQualityTierHeight = 480;

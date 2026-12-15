@@ -13,7 +13,7 @@ void main() {
       track(1920, 1080, 5000000),
       track(1280, 720, 2800000),
     ]);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p', '144p']);
     expect(options.firstWhere((o) => o.id == '1080p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '720p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '480p').isReal, isTrue);
@@ -26,7 +26,7 @@ void main() {
       BetterPlayerAsmsTrack.defaultTrack(),
       track(854, 480, 1200000),
     ]);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p', '144p']);
     expect(options.firstWhere((o) => o.id == '480p').isReal, isTrue);
     expect(options.firstWhere((o) => o.id == '1080p').isReal, isFalse);
     expect(options.firstWhere((o) => o.id == '720p').isReal, isFalse);
@@ -36,7 +36,7 @@ void main() {
 
   test('progressive stream always offers at least four fake qualities up to 1080p', () {
     final options = videoQualityOptions(const []);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p', '144p']);
     expect(options.every((o) => !o.isReal), isTrue);
     expect(autoQualityLabel(options, 'Auto'), 'Auto (1080p)');
   });
@@ -49,7 +49,7 @@ void main() {
     final opt720 = options.firstWhere((o) => o.id == '720p');
     expect(opt720.bitrate, 3000000);
     expect(opt720.isReal, isTrue);
-    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p']);
+    expect(options.map((o) => o.label), ['1080p', '720p', '480p', '360p', '240p', '144p']);
   });
 
   test('a variant without resolution is labelled by bitrate', () {
@@ -85,6 +85,21 @@ void main() {
     expect(playableQualityOption(options, pick('360p'))!.id, '240p');
     expect(playableQualityOption(options, pick('1080p'))!.id, '480p');
     expect(playableQualityOption(options, pick('240p'))!.id, '240p');
+    // Owner's tiers: 1080/720/480 → 480p, 360/240/144 → 240p.
+    expect(playableQualityOption(options, pick('720p'))!.id, '480p');
+    expect(playableQualityOption(options, pick('144p'))!.id, '240p');
+  });
+
+  test('a copy with an odd height still follows the tiers', () {
+    // A 4:3 source scaled to 854 wide comes out taller than 480.
+    final options = videoQualityOptions([
+      track(854, 640, 620000),
+      track(320, 240, 185000),
+    ]);
+    VideoQualityOption pick(String id) => options.firstWhere((o) => o.id == id);
+    expect(playableQualityOption(options, pick('480p'))!.id, '640p');
+    expect(playableQualityOption(options, pick('1080p'))!.id, '640p');
+    expect(playableQualityOption(options, pick('360p'))!.id, '240p');
   });
 
   test('an old video with only 480p plays 480p whatever is picked', () {

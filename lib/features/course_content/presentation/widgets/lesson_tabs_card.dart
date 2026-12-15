@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../../core/utils/coerce.dart';
+import '../../../../core/utils/media_url.dart';
 import '../../data/lecture_repository.dart';
 import '../../domain/chapter_access.dart';
+import '../screens/pdf_reviewer_screen.dart';
 
 /// The platform's card under the video (`ChapterWatchView`): two tabs,
 /// "Lessons" with the lecture's lessons (the current one marked "playing")
@@ -64,6 +66,31 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
+  }
+
+  /// Opens the first PDF of a PDF-only lesson in the app's reader.
+  void _openLessonPdf(dynamic chapter, String title) {
+    final pdfs = chapterPdfAttachments(chapter);
+    final first = pdfs.isEmpty ? null : pdfs.first;
+    final attrs = first is Map
+        ? (first['attributes'] is Map ? first['attributes'] as Map : first)
+        : const <String, dynamic>{};
+    final url = resolveMediaUrl(attrs['path']);
+    if (url == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('course.no_pdf_available'.tr())),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PdfReviewerScreen(
+          pdfUrl: url,
+          title: coerceString(attrs['name']) ?? title,
+        ),
+      ),
+    );
   }
 
   String _idOf(dynamic chapter) =>
@@ -201,6 +228,11 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
       courseLocked: widget.courseLocked,
     );
     final playable = access.videoOpen && !access.viewsExhausted;
+    // A lesson that is only a PDF (a ملزمة) has no video to play: it opens
+    // its file instead of showing a lock, like the course page does.
+    final pdfLesson = access.isPdfOnly &&
+        canOpenChapterPdf(chapter, courseLocked: widget.courseLocked);
+    final open = playable || pdfLesson;
     final title =
         coerceString(attrs['title']) ?? 'course.untitled_chapter'.tr();
     final duration = coerceString(attrs['duration']) ?? '';
@@ -215,6 +247,8 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
             : () {
                 if (playable) {
                   widget.onOpenLesson(chapter);
+                } else if (pdfLesson) {
+                  _openLessonPdf(chapter, title);
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -235,15 +269,17 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: playable || current ? _blue : const Color(0xFFE5E7EB),
+                  color: open || current ? _blue : const Color(0xFFE5E7EB),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
-                  playable || current
-                      ? Icons.play_arrow_rounded
-                      : Icons.lock_rounded,
-                  color: playable || current
+                  pdfLesson
+                      ? Icons.picture_as_pdf_rounded
+                      : playable || current
+                          ? Icons.play_arrow_rounded
+                          : Icons.lock_rounded,
+                  color: open || current
                       ? Colors.white
                       : const Color(0xFF9CA3AF),
                   size: 20,

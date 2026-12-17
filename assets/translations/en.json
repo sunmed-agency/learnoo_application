@@ -526,7 +526,12 @@
     "live_lesson_preparing": "Ended; the recording is being prepared",
     "answered": "Answered",
     "awaiting_answer": "Awaiting an answer",
-    "replies_count": "{} replies"
+    "replies_count": "{} replies",
+    "playing_elsewhere_busy": "A lesson is open on your account on another device right now. Videos play on one device at a time: close the lesson on the other device first, then open it here.",
+    "weak_network_title": "Weak connection",
+    "weak_network_body": "The video keeps stopping because the connection cannot keep up with this quality. Switch to 240p so it plays without stopping?",
+    "weak_network_keep": "No, keep it",
+    "weak_network_lower": "Switch to 240p"
   },
   "exams": {
     "title": "Quizzes & Exams",

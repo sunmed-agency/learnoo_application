@@ -526,7 +526,12 @@
     "live_lesson_preparing": "البث خلص، والتسجيل بيتجهّز",
     "answered": "تم الرد",
     "awaiting_answer": "مستني الرد",
-    "replies_count": "{} رد"
+    "replies_count": "{} رد",
+    "playing_elsewhere_busy": "فيه درس مفتوح على حسابك دلوقتي على جهاز تاني. الفيديو يشتغل على جهاز واحد بس في نفس الوقت، فاقفل الدرس على الجهاز التاني الأول، وبعدين افتحه هنا.",
+    "weak_network_title": "النت عندك ضعيف",
+    "weak_network_body": "الفيديو بيقف عشان النت مش ملاحق على الجودة دي. تنزل لجودة 240p عشان يكمل من غير توقف؟",
+    "weak_network_keep": "لأ، خليها",
+    "weak_network_lower": "انزل لـ240p"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",

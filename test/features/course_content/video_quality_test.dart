@@ -109,4 +109,17 @@ void main() {
     expect(playableQualityOption(options, low)!.id, '480p');
     expect(playableQualityOption(videoQualityOptions(const []), low), isNull);
   });
+  test('no Auto: 480p until another pick; a single copy shows no choice', () {
+    expect(kDefaultVideoQualityId, '480p');
+    expect(isHighQualityId(null), isTrue);
+    expect(isHighQualityId('1080p'), isTrue);
+    expect(isHighQualityId('480p'), isTrue);
+    expect(isHighQualityId('360p'), isFalse);
+    expect(isHighQualityId('144p'), isFalse);
+    expect(hasSeveralCopies(videoQualityOptions([track(854, 480, 290400)])), isFalse);
+    expect(
+      hasSeveralCopies(videoQualityOptions([track(854, 480, 290400), track(426, 240, 140800)])),
+      isTrue,
+    );
+  });
 }

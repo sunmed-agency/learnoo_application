@@ -178,6 +178,12 @@ class ServerWatchSession extends ChangeNotifier {
   /// Whether the session is stopped for good (the server refused it).
   bool get stopped => _stopped;
 
+  bool _playingElsewhere = false;
+
+  /// A lesson of this student is open on another device right now: the first
+  /// device keeps playing and this one waits until it is closed there.
+  bool get playingElsewhere => _playingElsewhere;
+
   /// Loads the state before playing. Returns false when the server could not
   /// be reached or does not know the endpoint; the caller may then fall back
   /// to the older, on-device counting.
@@ -196,6 +202,7 @@ class ServerWatchSession extends ChangeNotifier {
     _resumeSeconds = _int(data['resume_seconds']) ?? 0;
     _accessState = data['watch_access_state']?.toString();
     _carriesOn = data['carries_on'] == true;
+    _playingElsewhere = data['playing_elsewhere'] == true;
     _readViews(data['views']);
     _ready = true;
     _notify();
@@ -211,7 +218,9 @@ class ServerWatchSession extends ChangeNotifier {
     _sampler?.cancel();
     _heartbeat?.cancel();
     _sampler = Timer.periodic(sampleEvery, (_) => sample());
-    _heartbeat = Timer.periodic(heartbeatEvery, (_) => send());
+    // Paused or not, the open lesson keeps telling the server it is here:
+    // while it does, another device may not play (the first one keeps it).
+    _heartbeat = Timer.periodic(heartbeatEvery, (_) => send(force: true));
     sample();
   }
 
@@ -409,9 +418,14 @@ class ServerWatchSession extends ChangeNotifier {
 
   /// Reports the seconds watched since the last report. Returns whether the
   /// server answered.
-  Future<bool> send({bool force = false}) async {
+  ///
+  /// [closing] is the lesson's last report: the server lets go of the
+  /// account at once, so another device may play.
+  Future<bool> send({bool force = false, bool closing = false}) async {
     final playback = _playback;
-    if (_stopped || _inFlight || !_tracked || playback == null) return false;
+    if (_stopped || (_inFlight && !closing) || !_tracked || playback == null) {
+      return false;
+    }
     final watched = _pendingMs ~/ 1000;
     if (watched < 1 && !force) return false;
     _pendingMs -= watched * 1000;
@@ -434,6 +448,7 @@ class ServerWatchSession extends ChangeNotifier {
         'position': max(0, position),
         'agreed': mayCount,
         if (length > 0) 'duration': length,
+        if (closing) 'closing': true,
       });
     } catch (_) {
       response = const WatchApiResponse();
@@ -511,7 +526,13 @@ class ServerWatchSession extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
-    // Leaving the lesson: send what is left.
+    // Leaving the lesson: send what is left, and let go of the account so
+    // another device may play at once.
+    _sampler?.cancel();
+    _heartbeat?.cancel();
+    _sampler = null;
+    _heartbeat = null;
+    if (_playback != null) unawaited(send(force: true, closing: true));
     detach();
     _disposed = true;
     super.dispose();

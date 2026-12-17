@@ -49,6 +49,8 @@ import '../../../../features/exams/models/quiz_models.dart';
 import '../../services/attachment_permission_service.dart';
 import '../../../auth/data/auth_repository.dart';
 import '../widgets/learnoo_video_controls.dart';
+import '../../domain/video_quality.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/still_watching_prompt.dart';
 import '../widgets/capture_blocked_notice.dart';
 import '../../domain/resume_position.dart';
@@ -153,6 +155,11 @@ class VideoControllerHandler {
 
   /// Called for an exception raised after the source was initialized.
   void Function()? onPlaybackError;
+
+  /// Called when the player seeks (a stall right after it is not a weak connection).
+  void Function()? onSeek;
+
+  Map<String, String>? _headers;
 
   BetterPlayerController? get controller => _controller;
   get videoPlayerController => _controller?.videoPlayerController;
@@ -407,6 +414,7 @@ class VideoControllerHandler {
           break;
         case BetterPlayerEventType.seekTo:
           _screenAwake.userActivity();
+          onSeek?.call();
           break;
         case BetterPlayerEventType.progress:
           _currentPosition =
@@ -460,24 +468,15 @@ class VideoControllerHandler {
     return completer.future;
   }
 
-  Future<BetterPlayerController?> initialize({
-    required String videoUrl,
-    required VoidCallback onError,
-    required VoidCallback onBufferingStart,
-    required VoidCallback onBufferingEnd,
-    required VoidCallback onTimeout,
+  BetterPlayerDataSource _networkSource(
+    String videoUrl,
     Map<String, String>? headers,
-    bool autoPlay = true,
-  }) async {
-    final build = _builds.begin();
-    await _releaseController();
-    if (!_builds.isCurrent(build)) return null;
-
+  ) {
     final isHls =
         videoUrl.toLowerCase().contains('.m3u8') ||
         videoUrl.toLowerCase().contains('/hls/');
 
-    final dataSource = BetterPlayerDataSource(
+    return BetterPlayerDataSource(
       BetterPlayerDataSourceType.network,
       videoUrl,
       headers: headers,
@@ -520,6 +519,46 @@ class VideoControllerHandler {
         preCacheSize: 5 * 1024 * 1024,
       ),
     );
+  }
+
+  /// Plays [videoUrl] in the same player from the same second (the iPhone's
+  /// way to change quality: a playlist with the picked copy only). The player
+  /// stays the same, so full screen and the watch session carry on.
+  Future<void> switchSource(String videoUrl) async {
+    final controller = _controller;
+    if (controller == null) return;
+    final position =
+        controller.videoPlayerController?.value.position ?? _currentPosition;
+    final playing = controller.isPlaying() ?? false;
+    try {
+      await controller.setupDataSource(_networkSource(videoUrl, _headers));
+      if (!identical(_controller, controller)) return;
+      await controller.seekTo(position);
+      if (playing) {
+        await controller.play();
+      } else {
+        await controller.pause();
+      }
+    } catch (e) {
+      debugPrint('[VideoHandler] Switching the source failed: $e');
+    }
+  }
+
+  Future<BetterPlayerController?> initialize({
+    required String videoUrl,
+    required VoidCallback onError,
+    required VoidCallback onBufferingStart,
+    required VoidCallback onBufferingEnd,
+    required VoidCallback onTimeout,
+    Map<String, String>? headers,
+    bool autoPlay = true,
+  }) async {
+    final build = _builds.begin();
+    await _releaseController();
+    if (!_builds.isCurrent(build)) return null;
+
+    _headers = headers;
+    final dataSource = _networkSource(videoUrl, headers);
 
     final controller = BetterPlayerController(
       _buildConfiguration(autoPlay: autoPlay),
@@ -583,6 +622,7 @@ class VideoControllerHandler {
           break;
         case BetterPlayerEventType.seekTo:
           _screenAwake.userActivity();
+          onSeek?.call();
           break;
         case BetterPlayerEventType.progress:
           _currentPosition =
@@ -1129,6 +1169,114 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
   /// The server refused this opening (views used up on another device, or
   /// access lost): stop here, as the website does.
+  /// Whether the picked quality plays the video's best copy (480p) rather
+  /// than the light one; on the iPhone it decides which playlist is loaded.
+  bool _qualityHigh = true;
+
+  /// The weak-connection offer: stalls in the last minute, a long one being
+  /// timed, and whether the student said no for this lesson.
+  final List<DateTime> _stalls = [];
+  Timer? _longStallTimer;
+  DateTime? _lastSeekAt;
+  bool _weakNetworkDeclined = false;
+  bool _weakNetworkShowing = false;
+
+  /// On the iPhone the player cannot be held on one copy, so it loads a
+  /// playlist holding the picked copy only (`only=high` / `only=low`, read by
+  /// the server for the iPhone's media player only).
+  String _playerUrl(String url) {
+    if (!Platform.isIOS || !url.toLowerCase().contains('/hls/')) return url;
+    final uri = Uri.parse(url);
+    return uri.replace(queryParameters: {
+      ...uri.queryParameters,
+      'only': _qualityHigh ? 'high' : 'low',
+    }).toString();
+  }
+
+  /// A quality was picked (menu, saved choice or the weak-connection offer).
+  void _onQualityChosen(String id) {
+    final high = isHighQualityId(id);
+    if (high == _qualityHigh) return;
+    _qualityHigh = high;
+    _stalls.clear();
+    if (Platform.isIOS && !_isOfflineMode && _videoUrl.isNotEmpty) {
+      unawaited(_videoHandler.switchSource(_playerUrl(_videoUrl)));
+    }
+  }
+
+  void _onBufferingStart() {
+    setState(() => _isBuffering = true);
+    _noteStall();
+  }
+
+  void _onBufferingEnd() {
+    _longStallTimer?.cancel();
+    setState(() => _isBuffering = false);
+  }
+
+  /// The picked quality keeps stopping to load (twice within a minute, or once
+  /// for more than 3 s): offer the light copy. Not before the video first
+  /// plays, not right after a seek, not when the light copy already plays,
+  /// not for a video with a single copy, and once per lesson after a "no".
+  void _noteStall() {
+    if (_isOfflineMode || _weakNetworkDeclined || _weakNetworkShowing) return;
+    if (!_qualityHigh) return;
+    final controller = _betterPlayerController;
+    if (controller == null) return;
+    if (_videoHandler.currentPosition < const Duration(seconds: 2)) return;
+    final seek = _lastSeekAt;
+    final now = DateTime.now();
+    if (seek != null && now.difference(seek) < const Duration(seconds: 3)) {
+      return;
+    }
+    if (!hasSeveralCopies(videoQualityOptions(controller.betterPlayerAsmsTracks))) {
+      return;
+    }
+    _stalls
+      ..removeWhere((t) => now.difference(t) > const Duration(minutes: 1))
+      ..add(now);
+    if (_stalls.length >= 2) {
+      unawaited(_offerLightQuality());
+      return;
+    }
+    _longStallTimer?.cancel();
+    _longStallTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _isBuffering) unawaited(_offerLightQuality());
+    });
+  }
+
+  Future<void> _offerLightQuality() async {
+    if (!mounted || _weakNetworkShowing || _weakNetworkDeclined) return;
+    _weakNetworkShowing = true;
+    _longStallTimer?.cancel();
+    final lower = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('course.weak_network_title'.tr()),
+        content: Text('course.weak_network_body'.tr()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('course.weak_network_keep'.tr()),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('course.weak_network_lower'.tr()),
+          ),
+        ],
+      ),
+    );
+    _weakNetworkShowing = false;
+    _stalls.clear();
+    if (!mounted) return;
+    final controller = _betterPlayerController;
+    if (lower == true && controller != null) {
+      LearnooVideoControls.chooseQualityId(controller, '240p');
+    } else {
+      _weakNetworkDeclined = true;
+    }
+  }
+
   void _onServerWatchDenied(String state, String? message) {
     if (!mounted) return;
     // Take the player down as well. This used to only show a message: the
@@ -1338,6 +1486,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     _videoHandler.onBufferingStateChanged = null;
     _videoHandler.onCompleted = null;
 
+    _longStallTimer?.cancel();
     _saveProgressOnExit();
     // Before the player goes: the last report reads its position.
     _serverWatch?.dispose();
@@ -2298,7 +2447,14 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     };
     _videoHandler.onCompleted = () => _saveProgressOnExit();
     _videoHandler.onPlaybackError = _recoverPlaybackError;
+    _videoHandler.onSeek = () => _lastSeekAt = DateTime.now();
     try {
+      String? savedQuality;
+      try {
+        savedQuality = (await SharedPreferences.getInstance())
+            .getString(kSavedVideoQualityKey);
+      } catch (_) {}
+      _qualityHigh = isHighQualityId(savedQuality);
       final token = await tokenFuture;
       if (!mounted || !_playerBuilds.isCurrent(build)) return;
       final Map<String, String> headers = {
@@ -2323,10 +2479,10 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
               : null);
 
       final controller = await _videoHandler.initialize(
-        videoUrl: _videoUrl,
+        videoUrl: _playerUrl(_videoUrl),
         onError: _onVideoError,
-        onBufferingStart: () => setState(() => _isBuffering = true),
-        onBufferingEnd: () => setState(() => _isBuffering = false),
+        onBufferingStart: _onBufferingStart,
+        onBufferingEnd: _onBufferingEnd,
         onTimeout: _onVideoTimeout,
         headers: headers,
         autoPlay: resumeAt == null,
@@ -2338,6 +2494,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       // was replaced while loading. Starting the fallback here as well made
       // every slow start open two new players.
       if (controller == null) return;
+      LearnooVideoControls.qualityChosenHandlers[controller] = _onQualityChosen;
 
       _pendingResumePosition = null;
       setState(() {
@@ -2376,6 +2533,14 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
         // the first report.
         if (serverCounts && _serverWatch!.viewsExhausted) {
           _onServerWatchDenied('view_limit_reached', null);
+          return;
+        }
+        // A lesson is open on another device: the first one keeps playing.
+        if (serverCounts && _serverWatch!.playingElsewhere) {
+          _onServerWatchDenied(
+            'playing_elsewhere',
+            'course.playing_elsewhere_busy'.tr(),
+          );
           return;
         }
         if (serverCounts && _serverWatch!.tracked) {

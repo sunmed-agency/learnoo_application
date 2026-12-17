@@ -100,7 +100,8 @@ class VideoSettingsSheet extends StatelessWidget {
                   )
                   .toList(),
             ),
-            if (_qualityOptions.isNotEmpty &&
+            // A video with a single copy shows no choice: every pick played it.
+            if (hasSeveralCopies(_qualityOptions) &&
                 (onQualityOptionSelected != null || onQualitySelected != null)) ...[
               const SizedBox(height: 24),
               _heading(Icons.high_quality_outlined, 'course.quality'.tr()),
@@ -109,22 +110,7 @@ class VideoSettingsSheet extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  // Auto first, like the web's quality submenu.
-                  _chip(
-                    label: autoQualityLabel(
-                      _qualityOptions,
-                      'course.quality_auto'.tr(),
-                    ),
-                    selected: _selectedQuality == null,
-                    onTap: () {
-                      if (onQualityOptionSelected != null) {
-                        onQualityOptionSelected!(null);
-                      } else if (onQualitySelected != null) {
-                        onQualitySelected!(BetterPlayerAsmsTrack.defaultTrack());
-                      }
-                      Navigator.pop(context);
-                    },
-                  ),
+                  // No Auto (owner's decision, 17 Dec 2026): the picked quality stays.
                   ..._qualityOptions.map(
                     (option) => _chip(
                       label: option.label,

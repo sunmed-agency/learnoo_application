@@ -169,3 +169,20 @@ VideoQualityOption? playableQualityOption(
 /// Picks at or above this height play the video's best copy; lower picks
 /// play its lightest one.
 const int kHighQualityTierHeight = 480;
+
+/// The quality that plays until the student picks another. Owner's decision
+/// (17 Dec 2026), same on the website: there is no Auto any more; the picked
+/// quality stays, and a weak connection is offered the light copy instead.
+const String kDefaultVideoQualityId = '480p';
+
+/// Whether the video has more than one copy to choose from. Most older lessons
+/// have a single 480p copy: every pick played it, so they show no choice.
+bool hasSeveralCopies(List<VideoQualityOption> options) =>
+    options.where((o) => o.isReal && o.track != null).length >= 2;
+
+/// Whether the quality [id] plays the best copy (1080p, 720p, 480p) rather
+/// than the light one (360p, 240p, 144p). Nothing picked yet is the default.
+bool isHighQualityId(String? id) {
+  final height = int.tryParse((id ?? kDefaultVideoQualityId).replaceAll('p', ''));
+  return height == null || height >= kHighQualityTierHeight;
+}

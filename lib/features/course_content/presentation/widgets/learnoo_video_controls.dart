@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:better_player_plus/better_player_plus.dart';
@@ -29,6 +30,44 @@ import '../../domain/video_quality.dart';
 /// capture stay where they are, so the HLS pipeline and the iOS frame-capture
 /// path are untouched.
 class LearnooVideoControls extends StatefulWidget {
+  static final Expando<String> _selectedQualityByController = Expando<String>();
+
+  /// The lesson screen's answer to a picked quality, per player. On the iPhone
+  /// the player cannot be held on one copy, so the screen reloads it with a
+  /// playlist that has the picked copy only (the same player, same second).
+  static final Expando<ValueChanged<String>> qualityChosenHandlers =
+      Expando<ValueChanged<String>>();
+
+  /// Plays the quality [id] on [controller] and keeps it for every lesson.
+  /// Used by the quality menu and by the weak-connection offer.
+  static void chooseQualityId(
+    BetterPlayerController controller,
+    String id, {
+    bool save = true,
+  }) {
+    _selectedQualityByController[controller] = id;
+    final options = videoQualityOptions(controller.betterPlayerAsmsTracks);
+    VideoQualityOption? option;
+    for (final o in options) {
+      if (o.id == id) option = o;
+    }
+    // A quality the video doesn't have plays the closest copy (owner's rule:
+    // 1080p / 720p / 480p the best one, 360p / 240p / 144p the light one).
+    final playable = option == null ? null : playableQualityOption(options, option);
+    // On Android the player is held on that copy (its size is pinned). On the
+    // iPhone a picked copy is only a ceiling, so the screen reloads the player
+    // with a playlist holding that copy only.
+    if (!Platform.isIOS && playable?.track != null) {
+      try {
+        controller.setTrack(playable!.track!);
+      } catch (e) {
+        debugPrint('Error setting real track: $e');
+      }
+    }
+    qualityChosenHandlers[controller]?.call(id);
+    if (save) unawaited(_LearnooVideoControlsState._saveQuality(id));
+  }
+
   const LearnooVideoControls({
     super.key,
     required this.controller,
@@ -195,33 +234,13 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
     });
   }
 
-  static final Expando<String> _selectedQualityByController = Expando<String>();
-
   String? get _selectedQualityId =>
-      _selectedQualityByController[widget.controller];
+      LearnooVideoControls._selectedQualityByController[widget.controller];
 
   void _setQualityOption(VideoQualityOption? option, {bool save = true}) {
-    if (option == null) {
-      _selectedQualityByController[widget.controller] = 'auto';
-      try {
-        widget.controller.setTrack(BetterPlayerAsmsTrack.defaultTrack());
-      } catch (e) {
-        debugPrint('Error setting auto track: $e');
-      }
-    } else {
-      _selectedQualityByController[widget.controller] = option.id;
-      // A quality the video doesn't have plays the closest one at or below it
-      // (e.g. 360p on a 480p + 240p video plays 240p), like the web.
-      final playable = playableQualityOption(_qualityOptions(), option);
-      if (playable?.track != null) {
-        try {
-          widget.controller.setTrack(playable!.track!);
-        } catch (e) {
-          debugPrint('Error setting real track: $e');
-        }
-      }
-    }
-    if (save) unawaited(_saveQuality(option?.id));
+    // There is no Auto any more: every pick is a quality.
+    if (option == null) return;
+    LearnooVideoControls.chooseQualityId(widget.controller, option.id, save: save);
     if (mounted) {
       setState(() {});
     }
@@ -230,7 +249,7 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
   List<VideoQualityOption> _qualityOptions() =>
       videoQualityOptions(widget.controller.betterPlayerAsmsTracks);
 
-  /// The student's choice is kept for every lesson until they pick Auto again.
+  /// The student's choice is kept for every lesson.
   static Future<void> _saveQuality(String? id) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -259,7 +278,9 @@ class _LearnooVideoControlsState extends State<LearnooVideoControls> {
     } catch (_) {
       return;
     }
-    if (saved == null || !mounted) return;
+    if (!mounted) return;
+    // Nothing picked yet (or Auto from an older version): 480p.
+    if (saved == null || saved == 'auto') saved = kDefaultVideoQualityId;
     for (final option in options) {
       if (option.id == saved) {
         _setQualityOption(option, save: false);

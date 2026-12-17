@@ -523,7 +523,10 @@
     "live_lesson_badge_now": "شغال دلوقتي",
     "live_lesson_now": "البث شغال دلوقتي، دوس وادخل",
     "live_lesson_ended": "البث خلص",
-    "live_lesson_preparing": "البث خلص، والتسجيل بيتجهّز"
+    "live_lesson_preparing": "البث خلص، والتسجيل بيتجهّز",
+    "answered": "تم الرد",
+    "awaiting_answer": "مستني الرد",
+    "replies_count": "{} رد"
   },
   "downloads": {
     "delete_title": "حذف الفيديو",

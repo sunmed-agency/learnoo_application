@@ -835,6 +835,9 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
 
   bool _showDiscussionPanel = false;
   String _discussionTab = 'all';
+  // "All discussions" only reads; asking (comment / voice) is from "Ask here".
+  bool _discussionBrowse = false;
+  String? _focusDiscussionId;
   final _commentController = TextEditingController();
   final _commentFocusNode = FocusNode();
 
@@ -1877,6 +1880,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
       _commentController.clear();
       _recordedPath = null;
       _discussionTab = 'all';
+      // Posted: the question shows in the list with everyone else's.
+      _discussionBrowse = true;
       _clearMomentCapture();
       await _loadDiscussions();
       if (!mounted) return;
@@ -3460,6 +3465,15 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   }
 
   void _openAskMoment() => setState(() => _showDiscussionPanel = true);
+
+  /// "All discussions": every question of the lesson to read, nothing to post.
+  /// [focusId] opens that question straight away (tapped in the lesson's card).
+  void _openAllDiscussions([String? focusId]) => setState(() {
+        _discussionBrowse = true;
+        _focusDiscussionId = focusId;
+        _discussionTab = 'all';
+        _showDiscussionPanel = true;
+      });
   void _closeDiscussionPanel() => setState(() => _showDiscussionPanel = false);
 
   @override
@@ -3511,10 +3525,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                                       currentChapterId: widget.chapterId,
                                       courseLocked: _courseLocked,
                                       discussions: _discussions,
-                                      onOpenDiscussions: () {
-                                        setState(() => _discussionTab = 'all');
-                                        _openAskMoment();
-                                      },
+                                      onOpenDiscussions: _openAllDiscussions,
+                                      onOpenDiscussion: _openAllDiscussions,
                                       onOpenLesson: _openSiblingLesson,
                                     )
                                   else
@@ -3583,6 +3595,8 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
                 isLoading: _isLoadingDiscussions,
                 discussions: _discussions,
                 currentTab: _discussionTab,
+                browseOnly: _discussionBrowse,
+                focusDiscussionId: _focusDiscussionId,
                 isRecording: _isRecording,
                 recordDuration: _recordDuration,
                 recordedPath: _recordedPath,
@@ -4553,10 +4567,7 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
     final count = _discussions.length;
 
     return GestureDetector(
-      onTap: () {
-        setState(() => _discussionTab = 'all');
-        _openAskMoment();
-      },
+      onTap: _openAllDiscussions,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -4593,6 +4604,11 @@ class _LectureDetailScreenState extends State<LectureDetailScreen>
   Widget _buildAskButton() {
     return GestureDetector(
       onTap: () {
+        setState(() {
+          _discussionBrowse = false;
+          _focusDiscussionId = null;
+          _discussionTab = 'comment';
+        });
         _openAskMoment();
         _captureMoment();
       },

@@ -21,6 +21,12 @@ class DiscussionPanel extends StatefulWidget {
   final List<dynamic> discussions;
   final String currentTab;
   final bool isRecording;
+
+  /// "All discussions": read only, no comment / voice / reply.
+  final bool browseOnly;
+
+  /// Opened from a question in the lesson's card: shown and opened at once.
+  final String? focusDiscussionId;
   final Duration recordDuration;
   final String? recordedPath;
   final ValueNotifier<Duration> recordedPosition;
@@ -65,6 +71,8 @@ class DiscussionPanel extends StatefulWidget {
     required this.discussions,
     required this.currentTab,
     required this.isRecording,
+    this.browseOnly = false,
+    this.focusDiscussionId,
     this.recordDuration = Duration.zero,
     this.recordedPath,
     required this.recordedPosition,
@@ -98,6 +106,8 @@ class DiscussionPanel extends StatefulWidget {
 class _DiscussionPanelState extends State<DiscussionPanel> {
   final Set<String> _expandedReplies = {};
   final Set<String> _showReplyInput = {};
+  final Map<String, GlobalKey> _itemKeys = {};
+  String? _focusHandled;
   final Map<String, TextEditingController> _replyControllers = {};
   final Set<String> _postingReply = {};
 
@@ -287,14 +297,16 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'course.ask_about_moment_title'.tr(),
+                                  widget.browseOnly
+                                      ? 'course.all_discussions'.tr()
+                                      : 'course.ask_about_moment_title'.tr(),
                                   style: TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.bold,
                                     color: _p.title,
                                   ),
                                 ),
-                                if (widget.currentPositionSeconds > 0) ...[
+                                if (!widget.browseOnly && widget.currentPositionSeconds > 0) ...[
                                   const SizedBox(height: 4),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
@@ -323,8 +335,11 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
                         ],
                       ),
                     ),
-                    _buildDiscussionTabs(),
-                    if (widget.currentTab != 'all') _buildDiscussionInput(),
+                    if (!widget.browseOnly) ...[
+                      _buildDiscussionTabs(),
+                      _buildDiscussionInput(),
+                    ] else
+                      const SizedBox(height: 8),
                     Expanded(
                       child: widget.isLoading
                           ? _buildDiscussionSkeleton()
@@ -352,7 +367,6 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
       ),
       child: Row(
         children: [
-          _buildTabItem('course.all_discussions'.tr(), 'all'),
           _buildTabItem('course.comment'.tr(), 'comment'),
           _buildTabItem('course.voice'.tr(), 'voice'),
         ],
@@ -445,7 +459,7 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
               ),
               const Spacer(),
               GestureDetector(
-                onTap: () => widget.onTabChanged('all'),
+                onTap: widget.onClose,
                 child: Icon(Icons.close, size: 18, color: _p.faint),
               ),
             ],
@@ -879,10 +893,29 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
 
   Widget _buildDiscussionsList() {
     final roots = _getRootDiscussions();
-    return ListView.builder(
+    final focus = widget.focusDiscussionId;
+    if (focus != null &&
+        _focusHandled != focus &&
+        roots.any((r) => r is Map && r['id']?.toString() == focus)) {
+      // The question tapped in the lesson's card: its replies open and it scrolls into view.
+      _focusHandled = focus;
+      _expandedReplies.add(focus);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _itemKeys[focus]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx,
+              duration: const Duration(milliseconds: 350), alignment: 0.05);
+        }
+      });
+    }
+    // Every question is built (a lesson has tens, not thousands) so the tapped
+    // one can be scrolled to.
+    return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      itemCount: roots.length,
-      itemBuilder: (context, index) => _buildRootDiscussionItem(roots[index]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (final d in roots) _buildRootDiscussionItem(d)],
+      ),
     );
   }
 
@@ -912,10 +945,20 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
 
     final replyCount = allReplies.length;
     final isExpanded = _expandedReplies.contains(id);
-    final showReplyInput = _showReplyInput.contains(id);
+    final showReplyInput = !widget.browseOnly && _showReplyInput.contains(id);
+    final focused = widget.browseOnly && id.isNotEmpty && id == widget.focusDiscussionId;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+    return Container(
+      key: _itemKeys.putIfAbsent(id, GlobalKey.new),
+      margin: const EdgeInsets.only(bottom: 24),
+      padding: focused ? const EdgeInsets.all(10) : EdgeInsets.zero,
+      decoration: focused
+          ? BoxDecoration(
+              color: _p.chip,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _p.accent.withValues(alpha: 0.4)),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -939,6 +982,7 @@ class _DiscussionPanelState extends State<DiscussionPanel> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (!widget.browseOnly)
                 _buildActionChip(
                   icon: Icons.reply,
                   label: 'course.reply'.tr(),

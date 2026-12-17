@@ -523,7 +523,10 @@
     "live_lesson_badge_now": "Live now",
     "live_lesson_now": "Live now — tap to join",
     "live_lesson_ended": "The session has ended",
-    "live_lesson_preparing": "Ended; the recording is being prepared"
+    "live_lesson_preparing": "Ended; the recording is being prepared",
+    "answered": "Answered",
+    "awaiting_answer": "Awaiting an answer",
+    "replies_count": "{} replies"
   },
   "exams": {
     "title": "Quizzes & Exams",

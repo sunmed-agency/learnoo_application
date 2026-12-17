@@ -19,6 +19,7 @@ class LessonTabsCard extends StatefulWidget {
     required this.courseLocked,
     required this.discussions,
     required this.onOpenDiscussions,
+    this.onOpenDiscussion,
     required this.onOpenLesson,
   });
 
@@ -27,6 +28,9 @@ class LessonTabsCard extends StatefulWidget {
   final bool courseLocked;
   final List<dynamic> discussions;
   final VoidCallback onOpenDiscussions;
+
+  /// A question tapped in the preview: "All discussions" opened on it.
+  final ValueChanged<String>? onOpenDiscussion;
 
   /// Opens another lesson of the lecture whose video the student may watch.
   final void Function(dynamic chapter) onOpenLesson;
@@ -395,13 +399,30 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
         .trim();
     final type = (attrs['type'] ?? 'text').toString();
     final content = (attrs['content'] ?? '').toString().trim();
-    final text = content.isNotEmpty
-        ? content
-        : type == 'audio'
+    final isVoice = type == 'audio' || type == 'voice';
+    final text = isVoice
         ? 'course.voice_question'.tr()
+        : content.isNotEmpty
+        ? content
         : 'course.image_question'.tr();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+    final id = discussion is Map ? (discussion['id'] ?? '').toString() : '';
+    final replies = _repliesOf(discussion);
+    final answered = replies.any(_byStaff);
+    final momentRaw = attrs['moment'];
+    final moment = momentRaw is num ? momentRaw.toInt() : int.tryParse('${momentRaw ?? ''}') ?? 0;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: id.isEmpty || widget.onOpenDiscussion == null
+          ? widget.onOpenDiscussions
+          : () => widget.onOpenDiscussion!(id),
+      child: Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF9FAFB),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEEF0F4)),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -424,20 +445,106 @@ class _LessonTabsCardState extends State<LessonTabsCard> {
                       color: Color(0xFF374151),
                     ),
                   ),
-                Text(
-                  text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Color(0xFF4B5563),
-                  ),
+                Row(
+                  children: [
+                    if (isVoice) ...[
+                      const Icon(Icons.mic, size: 14, color: _blue),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF4B5563),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _badge(
+                      answered ? Icons.check_circle : Icons.schedule,
+                      answered ? 'course.answered'.tr() : 'course.awaiting_answer'.tr(),
+                      answered ? const Color(0xFF047857) : const Color(0xFFB45309),
+                      answered ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                    ),
+                    if (replies.isNotEmpty)
+                      _badge(Icons.forum_outlined, 'course.replies_count'.tr(args: ['${replies.length}']), _blue, const Color(0xFFEEF1FF)),
+                    if (moment > 0)
+                      _badge(Icons.play_circle_outline, _formatMoment(moment), const Color(0xFF4B5563), const Color(0xFFF3F4F6)),
+                  ],
                 ),
               ],
             ),
           ),
+          const Icon(Icons.chevron_left, size: 18, color: Color(0xFF9CA3AF)),
+        ],
+      ),
+      ),
+    );
+  }
+
+  Widget _badge(IconData icon, String label, Color color, Color background) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 3),
+          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );
+  }
+
+  static String _formatMoment(int seconds) {
+    final m = seconds ~/ 60;
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  /// Every reply of a question, at any depth: nested on the item and in the flat list.
+  List<dynamic> _repliesOf(dynamic discussion) {
+    final seen = <String>{};
+    final out = <dynamic>[];
+    void walk(dynamic node) {
+      final id = node is Map ? (node['id'] ?? '').toString() : '';
+      final attrs = node is Map && node['attributes'] is Map ? node['attributes'] as Map : const {};
+      final raw = attrs['replies'];
+      final nested = raw is List ? raw : raw is Map && raw['data'] is List ? raw['data'] as List : const [];
+      final flat = id.isEmpty
+          ? const []
+          : widget.discussions.where((d) {
+              final a = d is Map && d['attributes'] is Map ? d['attributes'] as Map : const {};
+              return (a['parent_id'] ?? '').toString() == id;
+            });
+      for (final r in [...nested, ...flat]) {
+        final rid = r is Map ? (r['id'] ?? '').toString() : '';
+        if (rid.isNotEmpty && !seen.add(rid)) continue;
+        out.add(r);
+        walk(r);
+      }
+    }
+    walk(discussion);
+    return out;
+  }
+
+  /// A reply from a teacher, an admin, the owner or support: the question was answered.
+  static bool _byStaff(dynamic reply) {
+    final attrs = reply is Map && reply['attributes'] is Map ? reply['attributes'] as Map : const {};
+    final user = attrs['user'] is Map && attrs['user']['data'] is Map
+        ? (attrs['user']['data']['attributes'] as Map? ?? const {})
+        : const {};
+    final role = (user['role'] ?? '').toString().toLowerCase();
+    return role.isNotEmpty && role != 'student' && role != 'parent';
   }
 }
